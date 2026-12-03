@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Phỏm Online Multiplayer (Socket.IO)</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    button, .p-card { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+    .felt-bg {
+      background: radial-gradient(ellipse at center, #145a3a 0%, #0d4029 60%, #072618 100%);
+      border: 4px solid #3a2314;
+      outline: 2px solid #7c5230;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-white min-h-screen flex flex-col items-center justify-center p-2 md:p-4 font-sans">
+
+  <!-- Toast Notification -->
+  <div id="toast-box" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-1.5 pointer-events-none"></div>
+
+  <!-- AUTH / ROOM LOBBY VIEW -->
+  <div id="auth-view" class="w-full max-w-md bg-slate-900 border border-emerald-700/50 rounded-2xl p-5 space-y-4 shadow-2xl">
+    <h1 class="text-xl font-extrabold text-amber-300 text-center">♠ Phỏm Online với Bạn bè</h1>
+
+    <!-- Account Login / Register -->
+    <div id="acc-box" class="bg-slate-950/70 border border-violet-500/30 rounded-xl p-3 space-y-2 text-xs">
+      <div class="font-bold text-violet-300" id="acc-status">👤 Tài khoản (Bắt buộc để Tạo phòng)</div>
+      <div id="acc-inputs" class="grid grid-cols-2 gap-1.5">
+        <input id="acc-user" type="text" placeholder="Tên đăng nhập" class="bg-slate-800 border border-slate-700 rounded px-2 py-1.5 text-white" />
+        <input id="acc-pass" type="password" placeholder="Mật khẩu" class="bg-slate-800 border border-slate-700 rounded px-2 py-1.5 text-white" />
+        <button id="btn-login" type="button" class="py-1.5 rounded bg-violet-600 hover:bg-violet-500 font-bold text-white">Đăng nhập</button>
+        <button id="btn-register" type="button" class="py-1.5 rounded bg-slate-700 hover:bg-slate-600 font-bold text-white">Tạo tài khoản</button>
+      </div>
+      <div id="acc-err" class="text-rose-400 text-[11px]"></div>
+    </div>
+
+    <div class="space-y-2.5 text-xs">
+      <input id="inp-name" type="text" placeholder="Tên hiển thị" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white" />
+      <div class="grid grid-cols-2 gap-2">
+        <label class="flex flex-col gap-1">
+          <span class="text-slate-400">💵 Điểm bắt đầu</span>
+          <input id="inp-buyin" type="number" value="1000" min="100" step="100" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white" />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-slate-400">💥 Điểm Ù Đền</span>
+          <input id="inp-uden" type="number" value="150" min="0" step="10" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white" />
+        </label>
+      </div>
+      <button id="btn-create" type="button" disabled class="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 font-bold">
+        🔒 Đăng nhập ở trên để Tạo phòng
+      </button>
+      <div class="flex gap-1.5 pt-2 border-t border-white/10">
+        <input id="inp-code" type="text" placeholder="Mã phòng (VD: PHOM-1234)" class="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white uppercase" />
+        <button id="btn-join" type="button" class="px-3 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold">📩 Xin vào</button>
+        <button id="btn-view" type="button" class="px-3 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-bold">👁️ Xem</button>
+      </div>
+      <div id="status-msg" class="text-center text-amber-300 text-xs min-h-[16px]"></div>
+    </div>
+  </div>
+
+  <!-- GAME TABLE VIEW -->
+  <div id="table-view" class="hidden w-full max-w-5xl felt-bg rounded-3xl p-3 md:p-5 space-y-3 shadow-2xl">
+    <!-- Top Bar -->
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="font-extrabold text-amber-300 text-sm md:text-base" id="lbl-room">PHOM</span>
+        <button id="btn-copy-link" type="button" class="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-[11px] font-bold">🔗 Copy link mời</button>
+        <span class="text-xs font-bold text-amber-200 bg-black/40 px-2.5 py-0.5 rounded-full" id="lbl-turn">Đang chờ...</span>
+        <span class="text-xs font-bold text-rose-300 bg-black/40 px-2 py-0.5 rounded-full hidden" id="lbl-timer">⏱️ 20s</span>
+      </div>
+      <div class="flex flex-wrap gap-1.5">
+        <button id="btn-pnl" type="button" class="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold">📊 Lãi/Lỗ</button>
+        <button id="btn-start" type="button" class="hidden px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold">▶ Bắt đầu ván</button>
+      </div>
+    </div>
+
+    <!-- Pending Join Requests & Peek Requests -->
+    <div id="req-box" class="hidden bg-slate-900/90 border border-amber-500/40 p-3 rounded-xl space-y-2 text-xs"></div>
+    <div id="peek-box" class="hidden bg-violet-950/90 border border-violet-500/40 p-3 rounded-xl space-y-2 text-xs"></div>
+
+    <!-- Spectator Banner -->
+    <div id="spec-banner" class="hidden bg-sky-950/90 border border-sky-500/40 rounded-xl p-2 text-xs flex items-center justify-between gap-2">
+      <span>👁️ Bạn đang xem phòng (Khán giả)</span>
+      <button id="btn-spec-join" type="button" class="px-3 py-1 rounded-lg bg-emerald-500 text-slate-950 font-bold">🪑 Xin ngồi vào bàn</button>
+    </div>
+
+    <!-- Players Grid -->
+    <div id="players-box" class="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs"></div>
+
+    <!-- Center Nọc & Last Discard -->
+    <div class="flex items-center justify-center gap-6 py-2 bg-black/25 rounded-2xl border border-white/5">
+      <button id="noc-btn" type="button" class="flex flex-col items-center gap-1 group">
+        <div class="w-12 h-16 rounded-lg bg-blue-800 border-2 border-slate-200 flex items-center justify-center font-extrabold text-amber-300 shadow-lg group-hover:scale-105 transition">
+          <span id="lbl-noc">0</span>
+        </div>
+        <span class="text-[10px] text-emerald-200 font-semibold">NỌC</span>
+      </button>
+      <div class="flex flex-col items-center gap-1">
+        <div id="last-discard-slot" class="w-12 h-16 rounded-lg border border-dashed border-white/20 flex items-center justify-center text-[10px] text-slate-400">Trống</div>
+        <span class="text-[10px] text-amber-200 font-semibold">CÂY VỪA ĐÁNH</span>
+      </div>
+    </div>
+
+    <!-- Sort Controls -->
+    <div class="flex flex-wrap items-center justify-center gap-1.5 text-xs">
+      <button id="btn-sort-rank" type="button" class="px-2.5 py-1 rounded-lg bg-slate-900/80 border border-white/15 hover:bg-slate-800">🔢 Số</button>
+      <button id="btn-sort-suit" type="button" class="px-2.5 py-1 rounded-lg bg-slate-900/80 border border-white/15 hover:bg-slate-800">♠ Chất</button>
+      <button id="btn-sort-manual" type="button" class="px-2.5 py-1 rounded-lg bg-slate-900/80 border border-white/15 hover:bg-slate-800">✋ Tự do</button>
+      <button id="btn-move-left" type="button" class="px-2 py-1 rounded-lg bg-slate-900/80 border border-white/15 text-amber-300 font-bold">◀</button>
+      <button id="btn-move-right" type="button" class="px-2 py-1 rounded-lg bg-slate-900/80 border border-white/15 text-amber-300 font-bold">▶</button>
+    </div>
+
+    <!-- My Hand -->
+    <div id="my-hand" class="flex flex-nowrap sm:flex-wrap gap-1.5 sm:gap-2 justify-start sm:justify-center px-2 pt-5 pb-2 overflow-x-auto max-w-full min-h-[100px]"></div>
+
+    <!-- Action Buttons -->
+    <div class="grid grid-cols-2 sm:flex sm:justify-center gap-2">
+      <button id="btn-draw" type="button" disabled class="py-2.5 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-35 disabled:cursor-not-allowed text-slate-950 font-bold text-xs sm:text-sm">🃏 Bốc bài</button>
+      <button id="btn-eat" type="button" disabled class="py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-35 disabled:cursor-not-allowed text-slate-950 font-bold text-xs sm:text-sm">⚡ Ăn bài</button>
+      <button id="btn-lay" type="button" disabled class="py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-35 disabled:cursor-not-allowed text-slate-950 font-bold text-xs sm:text-sm">📥 Hạ Phỏm</button>
+      <button id="btn-discard" type="button" disabled class="py-2.5 px-4 rounded-xl bg-rose-500 hover:bg-rose-400 disabled:opacity-35 disabled:cursor-not-allowed text-white font-bold text-xs sm:text-sm">👉 Đánh bài</button>
+    </div>
+
+    <!-- PnL Modal/Box -->
+    <div id="pnl-box" class="hidden bg-slate-900/95 border border-amber-500/40 p-3 rounded-xl text-xs space-y-1"></div>
+
+    <!-- Chat Box -->
+    <div class="bg-slate-900/90 border border-white/10 rounded-xl p-3 space-y-2 text-xs">
+      <div class="flex items-center justify-between">
+        <span class="font-bold text-sky-300">💬 Chat phòng</span>
+        <span id="lbl-specs" class="text-[11px] text-emerald-300">👁️ 0 khán giả</span>
+      </div>
+      <div id="chat-list" class="max-h-28 overflow-y-auto space-y-1 text-xs"></div>
+      <form id="chat-form" class="flex gap-1.5">
+        <input id="chat-inp" type="text" placeholder="Nhập tin nhắn..." class="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
+        <button type="submit" class="px-3 py-1.5 rounded-lg bg-sky-500 text-slate-950 font-bold">Gửi</button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const socket = io();
+    let room = null;
+    let selectedId = null;
+    let customOrder = [];
+    let sortMode = 'rank';
+    const SUITS = ['♠', '♣', '♦', '♥'];
+    const BG = ['bg-slate-800', 'bg-green-700', 'bg-blue-700', 'bg-red-700'];
+    const RANKS = {1:'A',2:'2',3:'3',4:'4',5:'5',6:'6',7:'7',8:'8',9:'9',10:'10',11:'J',12:'Q',13:'K'};
+
+    function showToast(msg, isErr = false) {
+      const box = document.getElementById('toast-box');
+      const el = document.createElement('div');
+      el.className = `px-4 py-2 rounded-xl border shadow-xl text-xs font-bold ${isErr ? 'bg-rose-950/95 border-rose-400 text-rose-100' : 'bg-slate-900/95 border-emerald-400 text-white'}`;
+      el.textContent = msg;
+      box.appendChild(el);
+      setTimeout(() => el.remove(), 2600);
+    }
+
+    const urlRoom = new URLSearchParams(window.location.search).get('room');
+    if (urlRoom) document.getElementById('inp-code').value = urlRoom.toUpperCase();
+
+    document.getElementById('btn-login').onclick = () => socket.emit('login_account', { username: document.getElementById('acc-user').value, password: document.getElementById('acc-pass').value });
+    document.getElementById('btn-register').onclick = () => socket.emit('register_account', { username: document.getElementById('acc-user').value, password: document.getElementById('acc-pass').value });
+    socket.on('auth_error', (m) => { document.getElementById('acc-err').textContent = m; });
+    socket.on('auth_success', (acc) => {
+      document.getElementById('acc-err').textContent = '';
+      document.getElementById('acc-inputs').classList.add('hidden');
+      document.getElementById('acc-status').textContent = `✅ ${acc.username} · ${acc.gamesPlayed} ván (${acc.totalNet >= 0 ? '+' : ''}${acc.totalNet}đ)`;
+      document.getElementById('inp-name').value = acc.username;
+      const createBtn = document.getElementById('btn-create');
+      createBtn.disabled = false;
+      createBtn.textContent = '🏠 Tạo phòng mới (Host)';
+    });
+
+    document.getElementById('btn-create').onclick = () => {
+      socket.emit('create_room', {
+        name: document.getElementById('inp-name').value,
+        buyIn: document.getElementById('inp-buyin').value,
+        settings: { uDenPoints: Math.max(0, Number(document.getElementById('inp-uden').value) || 150) }
+      });
+    };
+    document.getElementById('btn-join').onclick = () => socket.emit('request_join', { code: document.getElementById('inp-code').value, name: document.getElementById('inp-name').value, buyIn: document.getElementById('inp-buyin').value });
+    document.getElementById('btn-view').onclick = () => socket.emit('spectate_room', { code: document.getElementById('inp-code').value, name: document.getElementById('inp-name').value });
+    document.getElementById('btn-spec-join').onclick = () => {
+      if (!room) return;
+      socket.emit('request_join', { code: room.code, name: document.getElementById('inp-name').value || 'Người chơi', buyIn: document.getElementById('inp-buyin').value || 1000 });
+    };
+
+    document.getElementById('btn-copy-link').onclick = () => {
+      if (!room) return;
+      const link = `${window.location.origin}/?room=${room.code}`;
+      navigator.clipboard?.writeText(link);
+      showToast('📋 Đã copy link mời: ' + link);
+    };
+    document.getElementById('btn-start').onclick = () => socket.emit('start_game', {});
+    document.getElementById('noc-btn').onclick = () => socket.emit('draw_card');
+    document.getElementById('btn-draw').onclick = () => socket.emit('draw_card');
+    document.getElementById('btn-eat').onclick = () => socket.emit('eat_card');
+    document.getElementById('btn-lay').onclick = () => socket.emit('lay_phom');
+    document.getElementById('btn-discard').onclick = () => {
+      if (!selectedId) return showToast('Hãy bấm chọn 1 lá bài trên tay trước!', true);
+      socket.emit('discard_card', { cardId: selectedId });
+      selectedId = null;
+    };
+    document.getElementById('btn-pnl').onclick = () => document.getElementById('pnl-box').classList.toggle('hidden');
+
+    document.getElementById('btn-sort-rank').onclick = () => { sortMode = 'rank'; if (room) renderHand(room); };
+    document.getElementById('btn-sort-suit').onclick = () => { sortMode = 'suit'; if (room) renderHand(room); };
+    document.getElementById('btn-sort-manual').onclick = () => { sortMode = 'manual'; showToast('Chế độ xếp tự do: chọn lá rồi bấm ◀ ▶'); };
+    document.getElementById('btn-move-left').onclick = () => nudgeCard(-1);
+    document.getElementById('btn-move-right').onclick = () => nudgeCard(1);
+
+    function nudgeCard(delta) {
+      if (!selectedId || !customOrder.length) return;
+      const idx = customOrder.indexOf(selectedId);
+      if (idx === -1 || idx + delta < 0 || idx + delta >= customOrder.length) return;
+      [customOrder[idx], customOrder[idx + delta]] = [customOrder[idx + delta], customOrder[idx]];
+      sortMode = 'manual';
+      if (room) renderHand(room);
+    }
+
+    document.getElementById('chat-form').onsubmit = (e) => {
+      e.preventDefault();
+      const inp = document.getElementById('chat-inp');
+      if (!inp.value.trim()) return;
+      socket.emit('chat_message', { text: inp.value });
+      inp.value = '';
+    };
+
+    socket.on('join_pending', ({ code }) => {
+      const msg = `Đã gửi yêu cầu vào phòng ${code}. Đang chờ Chủ phòng duyệt...`;
+      document.getElementById('status-msg').textContent = msg;
+      showToast(msg);
+    });
+    socket.on('join_rejected', () => {
+      document.getElementById('status-msg').textContent = 'Chủ phòng đã từ chối yêu cầu của bạn.';
+      showToast('Chủ phòng đã từ chối yêu cầu của bạn.', true);
+    });
+    socket.on('error_msg', (m) => {
+      document.getElementById('status-msg').textContent = m;
+      showToast(m, m.includes('Không') || m.includes('Chỉ') || m.includes('🔒'));
+    });
+    socket.on('timer_tick', (t) => {
+      const el = document.getElementById('lbl-timer');
+      el.classList.remove('hidden');
+      el.textContent = `⏱️ ${t}s`;
+    });
+
+    socket.on('peek_request_received', ({ requesterId, requesterName }) => {
+      const box = document.getElementById('peek-box');
+      box.classList.remove('hidden');
+      const item = document.createElement('div');
+      item.className = 'flex items-center justify-between gap-2 bg-slate-900 px-2 py-1 rounded';
+      item.innerHTML = `<span>👁️ <b>${requesterName}</b> xin xem bài của bạn</span>
+        <div class="flex gap-1">
+          <button type="button" class="bg-emerald-500 text-black px-2 py-0.5 rounded font-bold">Cho xem</button>
+          <button type="button" class="bg-rose-600 text-white px-2 py-0.5 rounded font-bold">Từ chối</button>
+        </div>`;
+      const [okBtn, noBtn] = item.querySelectorAll('button');
+      okBtn.onclick = () => { socket.emit('respond_peek', { requesterId, approved: true }); item.remove(); if (!box.children.length) box.classList.add('hidden'); };
+      noBtn.onclick = () => { socket.emit('respond_peek', { requesterId, approved: false }); item.remove(); if (!box.children.length) box.classList.add('hidden'); };
+      box.appendChild(item);
+    });
+
+    socket.on('kicked_from_room', () => {
+      room = null;
+      document.getElementById('table-view').classList.add('hidden');
+      document.getElementById('auth-view').classList.remove('hidden');
+      showToast('Bạn đã bị Chủ phòng mời rời khỏi phòng.', true);
+    });
+
+    function renderHand(r) {
+      const me = r.players.find(p => p.id === socket.id);
+      const handEl = document.getElementById('my-hand');
+      handEl.innerHTML = '';
+      if (!me) return;
+
+      const ids = me.hand.map(c => c.id);
+      customOrder = customOrder.filter(id => ids.includes(id));
+      ids.forEach(id => { if (!customOrder.includes(id)) customOrder.push(id); });
+
+      let cards = [...me.hand];
+      if (sortMode === 'rank') cards.sort((a, b) => a.rank - b.rank || a.suit - b.suit);
+      else if (sortMode === 'suit') cards.sort((a, b) => a.suit - b.suit || a.rank - b.rank);
+      else cards.sort((a, b) => customOrder.indexOf(a.id) - customOrder.indexOf(b.id));
+
+      cards.forEach(c => {
+        const isLocked = me.eatenIds.includes(c.id);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `p-card w-12 h-16 md:w-14 md:h-20 rounded-lg ${BG[c.suit]} border-2 ${selectedId === c.id ? 'border-amber-300 -translate-y-3 shadow-xl' : isLocked ? 'border-amber-500' : 'border-white/40'} text-white font-bold flex flex-col justify-between p-1.5 transition shrink-0`;
+        btn.innerHTML = `<span class="text-[11px] leading-none text-left">${RANKS[c.rank]}<br/>${SUITS[c.suit]}</span><span class="text-xl md:text-2xl leading-none text-right font-extrabold">${RANKS[c.rank]}</span>`;
+        btn.onclick = () => {
+          selectedId = selectedId === c.id ? null : c.id;
+          renderHand(r);
+          updateActionButtons(r);
+        };
+        handEl.appendChild(btn);
+      });
+    }
+
+    function updateActionButtons(r) {
+      const myIdx = r.players.findIndex(p => p.id === socket.id);
+      const isMyTurn = myIdx !== -1 && myIdx === r.currentTurnIdx && r.phase !== 'IDLE' && r.phase !== 'END';
+      const me = myIdx !== -1 ? r.players[myIdx] : null;
+      document.getElementById('btn-draw').disabled = !(isMyTurn && r.phase === 'DRAW_OR_EAT' && r.deckCount > 0);
+      document.getElementById('btn-eat').disabled = !(isMyTurn && r.phase === 'DRAW_OR_EAT' && r.lastDiscard);
+      document.getElementById('btn-lay').disabled = !(isMyTurn && r.phase === 'DISCARD' && me && me.discards.length >= 3);
+      document.getElementById('btn-discard').disabled = !(isMyTurn && r.phase === 'DISCARD' && selectedId !== null);
+    }
+
+    socket.on('room_state', (r) => {
+      room = r;
+      document.getElementById('auth-view').classList.add('hidden');
+      document.getElementById('table-view').classList.remove('hidden');
+      document.getElementById('lbl-room').textContent = `Phòng ${r.code} · Ván ${r.matchCount}`;
+      document.getElementById('lbl-noc').textContent = r.deckCount;
+
+      const curPlayer = r.players[r.currentTurnIdx];
+      const myIdx = r.players.findIndex(p => p.id === socket.id);
+      const turnEl = document.getElementById('lbl-turn');
+      if (r.phase === 'IDLE') turnEl.textContent = `Phòng chờ (${r.players.length}/4 người)`;
+      else if (r.phase === 'END') turnEl.textContent = 'Kết thúc ván!';
+      else if (myIdx === r.currentTurnIdx) {
+        turnEl.textContent = r.phase === 'DRAW_OR_EAT' ? '👉 Lượt bạn: Bốc hoặc Ăn bài!' : '👉 Lượt bạn: Chọn lá để Đánh!';
+      } else {
+        turnEl.textContent = `Đang chờ ${curPlayer ? curPlayer.name : '...'}...`;
+      }
+
+      const startBtn = document.getElementById('btn-start');
+      startBtn.classList.toggle('hidden', r.hostId !== socket.id || (r.phase !== 'IDLE' && r.phase !== 'END'));
+      startBtn.textContent = r.phase === 'END' ? '▶ Chơi ván tiếp theo' : '▶ Bắt đầu ván';
+
+      const lastSlot = document.getElementById('last-discard-slot');
+      if (r.lastDiscard && r.lastDiscard.card) {
+        const lc = r.lastDiscard.card;
+        lastSlot.className = `w-12 h-16 rounded-lg ${BG[lc.suit]} border-2 border-amber-400 text-white font-bold flex flex-col justify-between p-1.5 shadow-lg`;
+        lastSlot.innerHTML = `<span class="text-[11px] leading-none">${RANKS[lc.rank]}<br/>${SUITS[lc.suit]}</span><span class="text-xl leading-none text-right font-extrabold">${RANKS[lc.rank]}</span>`;
+      } else {
+        lastSlot.className = 'w-12 h-16 rounded-lg border border-dashed border-white/20 flex items-center justify-center text-[10px] text-slate-400';
+        lastSlot.textContent = 'Trống';
+      }
+
+      const reqBox = document.getElementById('req-box');
+      if (r.hostId === socket.id && r.pendingRequests.length > 0) {
+        reqBox.classList.remove('hidden');
+        reqBox.innerHTML = '<div class="font-bold text-amber-300">Yêu cầu chờ duyệt:</div>' + r.pendingRequests.map(q =>
+          `<div class="flex justify-between items-center bg-slate-800 px-2 py-1 rounded"><span>${q.name} (${q.buyIn}đ)</span><div class="flex gap-1"><button type="button" onclick="socket.emit('approve_join',{targetSocketId:'${q.socketId}'})" class="bg-emerald-500 text-black px-2 rounded font-bold">Duyệt</button><button type="button" onclick="socket.emit('reject_join',{targetSocketId:'${q.socketId}'})" class="bg-rose-500 text-white px-2 rounded font-bold">Từ chối</button></div></div>`
+        ).join('');
+      } else reqBox.classList.add('hidden');
+
+      document.getElementById('players-box').innerHTML = r.players.map((p, i) => {
+        const net = p.chips - p.initialChips;
+        const isHost = p.id === r.hostId;
+        const canTransfer = r.hostId === socket.id && !isHost;
+        const canKick = canTransfer && (r.phase === 'IDLE' || r.phase === 'END');
+        const peekCards = (p.id !== socket.id && p.hand && p.hand.length > 0)
+          ? `<div class="text-[11px] text-emerald-300 mt-1">👁️ Bài: ${p.hand.map(c => RANKS[c.rank]+SUITS[c.suit]).join(' ')}</div>`
+          : '';
+        const phomText = (p.laidPhoms && p.laidPhoms.length)
+          ? `<div class="text-[11px] text-amber-200 mt-1">Phỏm: ${p.laidPhoms.map(ph => '['+ph.map(c=>RANKS[c.rank]+SUITS[c.suit]).join(' ')+']').join(' ')}</div>`
+          : '';
+        return `<div class="p-2 rounded-xl bg-slate-900/80 border-2 ${i === r.currentTurnIdx && r.phase !== 'IDLE' && r.phase !== 'END' ? 'border-amber-400' : 'border-white/10'}">
+          <div class="font-bold flex flex-wrap items-center justify-between gap-1">
+            <span>${isHost ? '👑 ' : ''}${p.name} (${p.handCount} lá)</span>
+            <div class="flex gap-1">
+              ${p.id !== socket.id ? `<button type="button" onclick="socket.emit('request_peek',{targetPlayerId:'${p.id}'})" class="text-[10px] px-1.5 py-0.5 rounded bg-violet-500 text-white font-bold">👁️ Xin xem</button>` : ''}
+              ${canTransfer ? `<button type="button" onclick="socket.emit('transfer_host',{targetSocketId:'${p.id}'})" class="text-[10px] px-1.5 py-0.5 rounded bg-sky-500 text-black font-bold">Host</button>` : ''}
+              ${canKick ? `<button type="button" onclick="socket.emit('kick_member',{targetId:'${p.id}'})" class="text-[10px] px-1.5 py-0.5 rounded bg-rose-600 text-white font-bold">Kick</button>` : ''}
+            </div>
+          </div>
+          <div class="text-amber-300">${p.chips}đ (${net >= 0 ? '+' : ''}${net})</div>
+          <div class="text-[11px] text-slate-300 mt-1">Rác: ${p.discards.map(c => RANKS[c.rank]+SUITS[c.suit]).join(' ')}</div>
+          ${phomText}
+          ${peekCards}
+        </div>`;
+      }).join('');
+
+      renderHand(r);
+      updateActionButtons(r);
+
+      document.getElementById('pnl-box').innerHTML = '<div class="font-bold text-amber-300 mb-1">📊 Bảng Lãi/Lỗ Tổng</div>' +
+        r.players.map(p => `<div class="flex justify-between"><span>${p.name} (Gốc: ${p.initialChips})</span><span>${p.chips}đ (${p.chips - p.initialChips >= 0 ? '+' : ''}${p.chips - p.initialChips})</span></div>`).join('');
+      document.getElementById('spec-banner').classList.toggle('hidden', myIdx !== -1);
+      document.getElementById('lbl-specs').textContent = `👁️ ${(r.spectators || []).length} khán giả`;
+      renderChatList(r.chatMessages || []);
+    });
+
+    function renderChatList(msgs) {
+      const el = document.getElementById('chat-list');
+      el.innerHTML = msgs.map(m => `<div><span class="font-bold ${m.isSpectator ? 'text-emerald-300' : 'text-amber-300'}">${m.isSpectator ? '👁️ ' : ''}${m.sender}:</span> ${m.text.replace(/</g, '&lt;')}</div>`).join('');
+      el.scrollTop = el.scrollHeight;
+    }
+
+    socket.on('chat_message', (msg) => {
+      if (!room) return;
+      room.chatMessages = [...(room.chatMessages || []), msg];
+      renderChatList(room.chatMessages);
+    });
+  </script>
+</body>
+</html>
