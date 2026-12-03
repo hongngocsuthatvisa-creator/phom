@@ -1,0 +1,1718 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Phỏm Online (Tá Lả) - Chơi với Bạn bè</title>
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: #071912;
+      color: #f8fafc;
+      margin: 0;
+      overflow-x: hidden;
+      user-select: none;
+    }
+
+    button, .playing-card {
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* Felt table surface */
+    .felt-table {
+      background:
+        radial-gradient(ellipse at center, #145a3a 0%, #0d4029 58%, #072618 100%);
+      box-shadow:
+        inset 0 0 80px rgba(0, 0, 0, 0.55),
+        0 12px 40px rgba(0, 0, 0, 0.7);
+      border: 4px solid #3a2314;
+      outline: 2px solid #7c5230;
+    }
+    @media (min-width: 768px) {
+      .felt-table { border-width: 8px; }
+    }
+
+    /* Playing Card (Mobile-first sizing) */
+    .playing-card {
+      width: 52px;
+      height: 76px;
+      border-radius: 7px;
+      background: linear-gradient(160deg, #ffffff 0%, #f1f5f9 100%);
+      border: 1px solid #cbd5e1;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+      position: relative;
+      transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+      flex-shrink: 0;
+    }
+    @media (min-width: 640px) {
+      .playing-card.player-card { width: 62px; height: 88px; border-radius: 8px; }
+    }
+    @media (min-width: 768px) {
+      .playing-card.player-card { width: 72px; height: 102px; border-radius: 8px; }
+    }
+    .playing-card.mini {
+      width: 36px;
+      height: 52px;
+      border-radius: 5px;
+    }
+    .playing-card.micro {
+      width: 26px;
+      height: 38px;
+      border-radius: 4px;
+    }
+    @media (min-width: 768px) {
+      .playing-card.mini { width: 44px; height: 62px; border-radius: 6px; }
+      .playing-card.micro { width: 34px; height: 48px; border-radius: 5px; }
+    }
+    .playing-card.selected {
+      transform: translateY(-16px);
+      border: 2px solid #facc15;
+      box-shadow: 0 10px 20px rgba(250, 204, 21, 0.35);
+      z-index: 20;
+    }
+    .playing-card.clickable:hover {
+      transform: translateY(-8px);
+      cursor: pointer;
+    }
+    .playing-card.selected.clickable:hover {
+      transform: translateY(-18px);
+    }
+    .playing-card.in-phom {
+      box-shadow: 0 0 0 2px #22c55e, 0 6px 14px rgba(34, 197, 94, 0.35);
+    }
+    .playing-card.eaten-lock {
+      box-shadow: 0 0 0 2px #f59e0b, 0 6px 14px rgba(245, 158, 11, 0.4);
+    }
+    .playing-card.ca-pair {
+      box-shadow: 0 0 0 2px #38bdf8, 0 4px 10px rgba(56, 189, 248, 0.28);
+    }
+    .playing-card.dragging {
+      opacity: 0.45;
+      transform: scale(0.95);
+    }
+    .playing-card.drag-over {
+      box-shadow: -4px 0 0 0 #facc15, 0 8px 18px rgba(250, 204, 21, 0.4);
+    }
+
+    .card-back {
+      background:
+        repeating-linear-gradient(
+          45deg,
+          #1e3a8a,
+          #1e3a8a 5px,
+          #1d4ed8 5px,
+          #1d4ed8 10px
+        );
+      border: 2px solid #e2e8f0;
+    }
+    .card-back::after {
+      content: "";
+      position: absolute;
+      inset: 4px;
+      border: 1px solid rgba(255, 255, 255, 0.4);
+      border-radius: 4px;
+    }
+
+    .suit-spade {
+      background: linear-gradient(165deg, #2d3139 0%, #16181d 100%);
+      border: 1px solid rgba(255, 255, 255, 0.32);
+      color: #ffffff;
+    }
+    .suit-club {
+      background: linear-gradient(165deg, #058f1f 0%, #015910 100%);
+      border: 1px solid rgba(134, 239, 172, 0.48);
+      color: #ffffff;
+    }
+    .suit-diamond {
+      background: linear-gradient(165deg, #0e5ec2 0%, #073878 100%);
+      border: 1px solid rgba(147, 197, 253, 0.48);
+      color: #ffffff;
+    }
+    .suit-heart {
+      background: linear-gradient(165deg, #bf0d14 0%, #7d060a 100%);
+      border: 1px solid rgba(252, 165, 165, 0.48);
+      color: #ffffff;
+    }
+
+    /* Overlap stacks */
+    .hand-overlap > .playing-card:not(:first-child) {
+      margin-left: -12px;
+    }
+    @media (min-width: 640px) {
+      .hand-overlap > .playing-card:not(:first-child) {
+        margin-left: -4px;
+      }
+    }
+    @media (min-width: 768px) {
+      .hand-overlap > .playing-card:not(:first-child) {
+        margin-left: 4px;
+      }
+    }
+    .mini-overlap > .playing-card:not(:first-child) {
+      margin-left: -18px;
+    }
+    .micro-overlap > .playing-card:not(:first-child) {
+      margin-left: -16px;
+    }
+
+    /* Active turn pulse */
+    .turn-active {
+      box-shadow: 0 0 0 3px #facc15, 0 0 20px rgba(250, 204, 21, 0.45);
+    }
+
+    /* Toast */
+    @keyframes fadeSlideDown {
+      from { opacity: 0; transform: translate(-50%, -10px); }
+      to { opacity: 1; transform: translate(-50%, 0); }
+    }
+    .toast-anim {
+      animation: fadeSlideDown 0.2s ease-out;
+    }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.2); }
+    ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.25); border-radius: 3px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Top Header Bar -->
+  <header class="bg-slate-950/90 border-b border-emerald-900/60 px-3 py-2 flex flex-wrap items-center justify-between gap-2 z-30">
+    <div class="flex items-center gap-2.5">
+      <div class="w-8 h-8 rounded-lg bg-emerald-600 flex items-center justify-center font-extrabold text-white shadow">
+        ♠
+      </div>
+      <div>
+        <h1 class="text-sm md:text-base font-bold text-white leading-tight">Phỏm Online (Tá Lả)</h1>
+        <p class="text-[11px] text-emerald-300/80" id="header-status">Ván 1 · Sẵn sàng</p>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-1.5 md:gap-2">
+      <!-- Account button -->
+      <button id="btn-open-account" type="button"
+        class="px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-violet-500/50 bg-violet-950/60 hover:bg-violet-900 text-violet-200 transition flex items-center gap-1">
+        <span>👤</span>
+        <span id="header-account-name">Đăng nhập</span>
+      </button>
+      <!-- Debug reveal bot cards -->
+      <button id="btn-toggle-peek" style="display:none" type="button"
+        class="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-slate-200 transition flex items-center gap-1.5"
+        title="Lật bài của 3 Bot AI để kiểm tra logic đánh bài">
+        <span id="peek-icon">🙈</span>
+        <span class="hidden sm:inline">Soi bài Bot</span>
+      </button>
+
+      <!-- Bot speed -->
+      <button id="btn-toggle-speed" style="display:none" type="button"
+        class="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-slate-200 transition"
+        title="Đổi tốc độ suy nghĩ của Bot">
+        ⚡ Tốc độ: <span id="speed-label" class="text-amber-300 font-semibold">Thường</span>
+      </button>
+
+      <!-- Sound toggle -->
+      <button id="btn-toggle-sound" type="button"
+        class="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-slate-200 transition"
+        title="Bật/tắt âm thanh">
+        🔊
+      </button>
+
+      <!-- Chat toggle -->
+      <button id="btn-toggle-chat" type="button"
+        class="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-sky-600/60 bg-sky-950/60 hover:bg-sky-900 text-sky-200 transition flex items-center gap-1 relative">
+        <span>💬 Chat</span>
+        <span id="chat-badge" class="hidden px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-bold">0</span>
+      </button>
+
+      <!-- Log toggle -->
+      <button id="btn-toggle-log" type="button"
+        class="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-slate-200 transition">
+        📜 Nhật ký
+      </button>
+
+      <!-- Room & Join Requests modal -->
+      <button id="btn-open-room" type="button"
+        class="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-emerald-600/60 bg-emerald-950/70 hover:bg-emerald-900 text-emerald-200 transition flex items-center gap-1.5 relative"
+        title="Quản lý phòng, mã mời và duyệt yêu cầu vào bàn">
+        <span>🌐 Phòng & Duyệt</span>
+        <span id="req-badge" class="hidden px-1.5 py-0.2 rounded-full bg-rose-500 text-white text-[10px] font-bold">0</span>
+      </button>
+
+      <!-- PnL Table modal -->
+      <button id="btn-open-pnl" type="button"
+        class="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-amber-500/50 bg-amber-950/50 hover:bg-amber-900/60 text-amber-200 transition"
+        title="Xem bảng tổng kết lãi lỗ của tất cả người chơi">
+        📊 Lãi/Lỗ
+      </button>
+
+      <!-- Settings modal -->
+      <button id="btn-open-settings" type="button"
+        class="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-slate-200 transition"
+        title="Cài đặt thời gian mỗi lượt và điểm ăn">
+        ⚙️ Cài đặt
+      </button>
+
+      <!-- Rules modal -->
+      <button id="btn-open-rules" type="button"
+        class="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-slate-200 transition">
+        📖 Luật chơi
+      </button>
+
+      <!-- New game -->
+      <button id="btn-new-game" type="button"
+        class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950 transition shadow">
+        🔄 Ván mới
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Table Area -->
+  <main class="flex-1 flex flex-col lg:flex-row relative overflow-hidden p-2 md:p-4 gap-3">
+
+    <!-- Felt Table Container -->
+    <div class="flex-1 felt-table rounded-3xl relative flex flex-col justify-between p-3 md:p-5 min-h-[580px] lg:min-h-[640px]">
+
+      <!-- Toast Notification -->
+      <div id="toast-container" class="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-1.5"></div>
+
+      <!-- TOP PLAYER (Bot 2: Lan) -->
+      <div class="flex flex-col items-center justify-start gap-1.5">
+        <div id="seat-2" class="flex items-center gap-2.5 bg-slate-950/65 backdrop-blur px-3 py-1.5 rounded-xl border border-white/10 transition">
+          <div class="w-8 h-8 rounded-full bg-rose-600 flex items-center justify-center font-bold text-sm">L</div>
+          <div>
+            <div class="flex items-center gap-1.5">
+              <span class="text-xs font-bold text-white">Bot Lan</span>
+              <span id="badge-2" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">9 lá</span>
+            </div>
+            <div class="text-[11px] text-amber-300 font-medium" id="chips-2">1,000 điểm</div>
+          </div>
+        </div>
+        <!-- Bot 2 hand, discards & table phoms -->
+        <div class="flex flex-wrap items-center justify-center gap-3">
+          <div id="hand-2" class="flex micro-overlap items-center"></div>
+          <div id="discards-2" class="flex mini-overlap min-h-[54px] items-center justify-center bg-black/25 rounded-lg px-2 py-1 border border-white/10 min-w-[60px]" title="Bài đã đánh của Bot Lan"></div>
+          <div id="eaten-2" class="hidden flex mini-overlap min-h-[54px] items-center justify-center bg-amber-950/40 rounded-lg px-2 py-1 border border-amber-400/40" title="Bài Bot Lan đã ăn"></div>
+          <div id="phoms-2" class="flex flex-wrap gap-1.5"></div>
+        </div>
+      </div>
+
+      <!-- MIDDLE ROW: Left Bot (3) - Center Nọc & Discards - Right Bot (1) -->
+      <div class="flex-1 grid grid-cols-2 md:grid-cols-12 items-center gap-2 my-1 md:my-2">
+
+        <!-- LEFT PLAYER (Bot 3: Tuấn) -->
+        <div class="col-span-1 md:col-span-3 order-1 flex flex-col items-center md:items-start gap-1.5 md:gap-2">
+          <div id="seat-3" class="flex items-center gap-2 bg-slate-950/65 backdrop-blur px-3 py-1.5 rounded-xl border border-white/10 transition">
+            <div class="w-8 h-8 rounded-full bg-sky-600 flex items-center justify-center font-bold text-sm">T</div>
+            <div>
+              <div class="flex items-center gap-1.5">
+                <span class="text-xs font-bold text-white">Bot Tuấn</span>
+                <span id="badge-3" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">9 lá</span>
+              </div>
+              <div class="text-[11px] text-amber-300 font-medium" id="chips-3">1,000 điểm</div>
+            </div>
+          </div>
+          <div id="hand-3" class="flex micro-overlap items-center"></div>
+          <div id="discards-3" class="flex mini-overlap min-h-[54px] items-center justify-center bg-black/25 rounded-lg px-2 py-1 border border-white/10 min-w-[60px]" title="Bài đã đánh của Bot Tuấn"></div>
+          <div id="eaten-3" class="hidden flex mini-overlap min-h-[54px] items-center justify-center bg-amber-950/40 rounded-lg px-2 py-1 border border-amber-400/40" title="Bài Bot Tuấn đã ăn"></div>
+          <div id="phoms-3" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
+        <!-- CENTER ARENA: Discards + Nọc + Turn Banner -->
+        <div class="col-span-2 md:col-span-6 order-3 md:order-2 flex flex-col items-center justify-center gap-2 md:gap-3 py-1 md:py-2">
+
+          <!-- Round & Turn Indicator -->
+          <div class="bg-black/40 border border-white/10 rounded-full px-4 py-1 text-xs font-medium text-emerald-100 flex flex-wrap items-center justify-center gap-2">
+            <span id="round-indicator" class="text-amber-300 font-bold">Vòng 1/4</span>
+            <span class="text-white/30">|</span>
+            <span id="turn-instruction">Đang chờ bắt đầu...</span>
+            <span id="turn-timer-badge" class="hidden px-2 py-0.5 rounded-full bg-slate-900/90 border border-amber-400/40 text-amber-300 font-bold text-[11px]">⏱️ 20s</span>
+          </div>
+
+          <!-- Welcome / Create Room Box (shown when phase === 'WELCOME') -->
+          <div id="welcome-box" class="bg-slate-950/90 backdrop-blur-md border border-emerald-500/50 rounded-2xl p-5 shadow-2xl w-full max-w-md flex flex-col gap-3.5 z-20">
+            <div class="text-center">
+              <div class="text-base font-extrabold text-amber-300">♠ Phỏm Online với Bạn bè</div>
+              <div class="text-xs text-slate-400 mt-0.5">Tạo phòng riêng để lấy link mời hoặc gửi request vào bàn</div>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5 text-xs">
+              <label class="flex flex-col gap-1">
+                <span class="text-slate-300 font-medium">👤 Tên của bạn</span>
+                <input id="welcome-name" type="text" value="Bạn" maxlength="18"
+                  class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-white focus:outline-none focus:border-emerald-500" />
+              </label>
+              <label class="flex flex-col gap-1">
+                <span class="text-slate-300 font-medium">💵 Điểm bắt đầu</span>
+                <input id="welcome-buyin" type="number" min="100" step="100" value="1000"
+                  class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-white focus:outline-none focus:border-emerald-500" />
+              </label>
+            </div>
+            <div id="welcome-auth-gate" class="bg-amber-950/60 border border-amber-500/40 rounded-xl px-3 py-2 text-xs flex items-center justify-between gap-2">
+              <span class="text-amber-200">🔒 Cần đăng nhập để tạo phòng</span>
+              <button id="btn-welcome-login" type="button" class="px-2.5 py-1 rounded-lg bg-violet-600 hover:bg-violet-500 text-white font-bold text-[11px] shrink-0">
+                👤 Đăng nhập / Tạo TK
+              </button>
+            </div>
+            <button id="btn-create-room" type="button"
+              class="w-full py-2.5 rounded-xl text-sm font-extrabold bg-emerald-500 hover:bg-emerald-400 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 shadow-lg transition">
+              🏠 Tạo phòng mới
+            </button>
+            <div class="border-t border-white/10 pt-3 flex flex-col gap-2">
+              <span class="text-[11px] text-slate-400">Hoặc nhập mã phòng / link của bạn bè để gửi request:</span>
+              <div class="flex gap-2">
+                <input id="welcome-join-code" type="text" placeholder="VD: PHOM-8421"
+                  class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white uppercase focus:outline-none focus:border-sky-500" />
+                <button id="btn-welcome-join" type="button"
+                  class="px-3 py-1.5 rounded-lg text-xs font-bold bg-sky-500 hover:bg-sky-400 text-slate-950 transition">
+                  📩 Xin vào
+                </button>
+                <button id="btn-welcome-view" type="button"
+                  class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-700 hover:bg-slate-600 text-white transition"
+                  title="Vào xem phòng với tư cách khán giả (không cần duyệt)">
+                  👁️ Xem
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Lobby Setup & Start Game Box (shown when phase === 'IDLE') -->
+          <div id="lobby-box" class="hidden bg-slate-950/90 backdrop-blur-md border border-emerald-500/40 rounded-2xl p-4 shadow-2xl w-full max-w-md flex flex-col gap-3 z-20">
+            <div class="flex items-center justify-between border-b border-white/10 pb-2">
+              <div>
+                <div class="text-sm font-extrabold text-amber-300">Phòng: <span id="lobby-room-code" class="text-white">PHOM-8421</span></div>
+                <div class="text-[11px] text-slate-400" id="lobby-host-label">Chủ phòng: Bạn · Duyệt bạn bè vào bàn</div>
+              </div>
+              <button id="btn-lobby-room" type="button"
+                class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/40 transition">
+                📩 Duyệt / Host (<span id="lobby-req-count">0</span>)
+              </button>
+            </div>
+            <!-- Private Invite Link -->
+            <div class="flex items-center gap-1.5 bg-slate-900/90 border border-emerald-500/30 rounded-lg px-2.5 py-1.5 text-[11px]">
+              <span class="text-emerald-300 font-semibold shrink-0">🔗 Link mời:</span>
+              <input id="lobby-invite-link" type="text" readonly value=""
+                class="flex-1 bg-transparent text-slate-200 focus:outline-none truncate" />
+              <button id="btn-copy-lobby-link" type="button"
+                class="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold shrink-0 transition">
+                Copy
+              </button>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5 text-xs">
+              <label class="flex flex-col gap-1">
+                <span class="text-slate-300 font-medium">👤 Tên của bạn</span>
+                <input id="lobby-host-name" type="text" value="Bạn (Host)" maxlength="18"
+                  class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white focus:outline-none focus:border-emerald-500" />
+              </label>
+              <label class="flex flex-col gap-1">
+                <span class="text-slate-300 font-medium">💵 Điểm bắt đầu</span>
+                <input id="lobby-host-buyin" type="number" min="100" step="100" value="1000"
+                  class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white focus:outline-none focus:border-emerald-500" />
+              </label>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5 text-xs">
+              <label class="flex flex-col gap-1 col-span-2">
+                <span class="text-slate-300 font-medium">⏱️ Thời gian mỗi lượt</span>
+                <select id="lobby-turn-time" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white focus:outline-none focus:border-emerald-500">
+                  <option value="0">Không giới hạn</option>
+                  <option value="15">15 giây</option>
+                  <option value="20" selected>20 giây</option>
+                  <option value="30">30 giây</option>
+                  <option value="45">45 giây</option>
+                  <option value="60">60 giây (1 phút)</option>
+                  <option value="90">90 giây (1.5 phút)</option>
+                  <option value="120">120 giây (2 phút)</option>
+                  <option value="180">180 giây (3 phút)</option>
+                </select>
+              </label>
+              <label class="flex flex-col gap-1">
+                <span class="text-slate-300 font-medium">1️⃣ Điểm ăn con thứ 1</span>
+                <input id="lobby-eat1-points" type="number" min="0" step="5" value="20"
+                  class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white focus:outline-none focus:border-emerald-500" />
+              </label>
+              <label class="flex flex-col gap-1">
+                <span class="text-slate-300 font-medium">2️⃣ Điểm ăn con thứ 2</span>
+                <input id="lobby-eat2-points" type="number" min="0" step="5" value="40"
+                  class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white focus:outline-none focus:border-emerald-500" />
+              </label>
+              <label class="flex flex-col gap-1">
+                <span class="text-slate-300 font-medium">🏆 Điểm Ù thường</span>
+                <input id="lobby-u-thuong" type="number" min="0" step="10" value="50"
+                  class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white focus:outline-none focus:border-emerald-500" />
+              </label>
+              <label class="flex flex-col gap-1">
+                <span class="text-slate-300 font-medium">👑 Điểm Ù tròn (10 lá)</span>
+                <input id="lobby-u-tron" type="number" min="0" step="10" value="100"
+                  class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white focus:outline-none focus:border-emerald-500" />
+              </label>
+              <label class="flex flex-col gap-1">
+                <span class="text-slate-300 font-medium">🥈 Về Nhì trừ</span>
+                <input id="lobby-rank2-loss" type="number" min="0" step="5" value="10"
+                  class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white focus:outline-none focus:border-emerald-500" />
+              </label>
+              <label class="flex flex-col gap-1">
+                <span class="text-slate-300 font-medium">🥉 Về Ba trừ</span>
+                <input id="lobby-rank3-loss" type="number" min="0" step="5" value="20"
+                  class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white focus:outline-none focus:border-emerald-500" />
+              </label>
+              <label class="flex flex-col gap-1">
+                <span class="text-slate-300 font-medium">💀 Về Bét trừ</span>
+                <input id="lobby-rank4-loss" type="number" min="0" step="5" value="30"
+                  class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white focus:outline-none focus:border-emerald-500" />
+              </label>
+              <label class="flex flex-col gap-1">
+                <span class="text-slate-300 font-medium">🔥 Bài Cháy (Móm) trừ</span>
+                <input id="lobby-chay-loss" type="number" min="0" step="5" value="40"
+                  class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white focus:outline-none focus:border-emerald-500" />
+              </label>
+              <label class="flex flex-col gap-1 col-span-2">
+                <span class="text-slate-300 font-medium">💥 Điểm Ù Đền (người đánh đền trả)</span>
+                <input id="lobby-u-den" type="number" min="0" step="10" value="150"
+                  class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white focus:outline-none focus:border-rose-500" />
+              </label>
+            </div>
+            <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+              <input id="lobby-double-chot" type="checkbox" checked class="rounded accent-emerald-500" />
+              <span>Ăn chốt (vòng 4) tính x2 điểm ăn</span>
+            </label>
+            <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+              <input id="lobby-allow-send" type="checkbox" checked class="rounded accent-emerald-500" />
+              <span>📤 Cho phép gửi bài vào Phỏm đã hạ</span>
+            </label>
+            <button id="btn-start-game" type="button"
+              class="w-full py-2.5 rounded-xl text-sm font-extrabold bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-lg transition">
+              ▶ Bắt đầu ván bài
+            </button>
+          </div>
+
+          <!-- Center Nọc Deck -->
+          <div class="flex flex-col items-center gap-1.5 py-2">
+            <div id="noc-pile" class="relative cursor-pointer group" title="Bốc bài">
+              <div class="playing-card card-back flex items-center justify-center shadow-xl group-hover:scale-105 transition">
+                <span id="noc-count" class="bg-slate-950/85 text-amber-300 font-extrabold text-sm px-2 py-0.5 rounded-full border border-amber-400/40 z-10">15</span>
+              </div>
+            </div>
+            <span class="text-[10px] font-semibold text-emerald-200/80 uppercase tracking-wider">Bốc bài</span>
+          </div>
+
+        </div>
+
+        <!-- RIGHT PLAYER (Bot 1: Minh) -->
+        <div class="col-span-1 md:col-span-3 order-2 md:order-3 flex flex-col items-center md:items-end gap-1.5 md:gap-2">
+          <div id="seat-1" class="flex items-center gap-2 bg-slate-950/65 backdrop-blur px-3 py-1.5 rounded-xl border border-white/10 transition">
+            <div class="w-8 h-8 rounded-full bg-indigo-600 flex items-center justify-center font-bold text-sm">M</div>
+            <div>
+              <div class="flex items-center gap-1.5">
+                <span class="text-xs font-bold text-white">Bot Minh</span>
+                <span id="badge-1" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">9 lá</span>
+              </div>
+              <div class="text-[11px] text-amber-300 font-medium" id="chips-1">1,000 điểm</div>
+            </div>
+          </div>
+          <div id="hand-1" class="flex micro-overlap items-center"></div>
+          <div id="discards-1" class="flex mini-overlap min-h-[54px] items-center justify-center bg-black/25 rounded-lg px-2 py-1 border border-white/10 min-w-[60px]" title="Bài đã đánh của Bot Minh"></div>
+          <div id="eaten-1" class="hidden flex mini-overlap min-h-[54px] items-center justify-center bg-amber-950/40 rounded-lg px-2 py-1 border border-amber-400/40" title="Bài Bot Minh đã ăn"></div>
+          <div id="phoms-1" class="flex flex-wrap gap-1.5 justify-end"></div>
+        </div>
+      </div>
+
+      <!-- Spectator Mode Banner -->
+      <div id="spectator-banner" class="hidden bg-sky-950/90 border border-sky-400/50 rounded-xl px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span class="text-sky-200 font-semibold">👁️ Bạn đang xem phòng với tư cách <strong>Khán giả</strong> (bài trên tay được ẩn để công bằng)</span>
+        <div class="flex items-center gap-2">
+          <button id="btn-spectator-request" type="button" class="px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold">🪑 Xin ngồi vào bàn</button>
+          <button id="btn-spectator-exit" type="button" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold">Thoát chế độ xem</button>
+        </div>
+      </div>
+
+      <!-- BOTTOM PLAYER (YOU - Player 0) -->
+      <div class="flex flex-col items-center gap-2.5 pt-2 border-t border-white/10">
+
+        <!-- Your discards & laid down Phỏms aligned directly with Bạn -->
+        <div class="flex flex-wrap items-center justify-center gap-3">
+          <div id="discards-0" class="flex mini-overlap min-h-[54px] items-center justify-center bg-black/25 rounded-lg px-2 py-1 border border-amber-400/20 min-w-[60px]" title="Bài đã đánh của Bạn"></div>
+          <div id="eaten-0" class="hidden flex mini-overlap min-h-[54px] items-center justify-center bg-amber-950/40 rounded-lg px-2 py-1 border border-amber-400/40" title="Bài Bạn đã ăn"></div>
+          <div id="phoms-0" class="flex flex-wrap items-center justify-center gap-2 empty:hidden"></div>
+        </div>
+
+        <!-- Action Buttons Row -->
+        <div class="flex flex-wrap items-center justify-center gap-2">
+          <button id="btn-sort-rank" type="button"
+            class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900/80 hover:bg-slate-800 text-slate-200 border border-white/15 transition">
+            🔢 Xếp theo số
+          </button>
+          <button id="btn-sort-suit" type="button"
+            class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900/80 hover:bg-slate-800 text-slate-200 border border-white/15 transition">
+            ♠ Xếp theo chất
+          </button>
+          <button id="btn-auto-group" type="button"
+            class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-900/90 hover:bg-emerald-800 text-emerald-100 border border-emerald-500/40 transition">
+            ✨ Xếp Phỏm tự động
+          </button>
+          <button id="btn-sort-manual" type="button"
+            class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900/80 hover:bg-slate-800 text-slate-200 border border-white/15 transition"
+            title="Kéo thả lá bài hoặc dùng nút ◀ ▶ để tự xếp theo ý muốn">
+            ✋ Xếp tự do
+          </button>
+          <div class="flex items-center gap-1">
+            <button id="btn-move-left" type="button" disabled
+              class="px-2 py-1.5 rounded-lg text-xs font-bold bg-slate-900/80 hover:bg-slate-700 disabled:opacity-35 disabled:cursor-not-allowed text-amber-300 border border-white/15 transition"
+              title="Đẩy lá đang chọn sang trái (phím ←)">
+              ◀
+            </button>
+            <button id="btn-move-right" type="button" disabled
+              class="px-2 py-1.5 rounded-lg text-xs font-bold bg-slate-900/80 hover:bg-slate-700 disabled:opacity-35 disabled:cursor-not-allowed text-amber-300 border border-white/15 transition"
+              title="Đẩy lá đang chọn sang phải (phím →)">
+              ▶
+            </button>
+          </div>
+
+          <div class="h-5 w-px bg-white/15 mx-1 hidden sm:block"></div>
+
+          <button id="btn-draw" type="button" disabled
+            class="px-4 py-2 rounded-xl text-xs md:text-sm font-bold bg-sky-500 hover:bg-sky-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 shadow-lg transition">
+            🃏 Bốc bài
+          </button>
+          <button id="btn-eat" type="button" disabled
+            class="px-4 py-2 rounded-xl text-xs md:text-sm font-bold bg-amber-500 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 shadow-lg transition">
+            ⚡ Ăn bài
+          </button>
+          <button id="btn-toggle-ha-mode" type="button"
+            class="px-3 py-2 rounded-xl text-xs md:text-sm font-bold bg-teal-600 hover:bg-teal-500 text-white shadow-lg transition hidden">
+            ☑️ Chọn lá Hạ Phỏm
+          </button>
+          <button id="btn-ha-phom" type="button" disabled
+            class="px-4 py-2 rounded-xl text-xs md:text-sm font-bold bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 shadow-lg transition hidden">
+            📥 Hạ Phỏm đã chọn
+          </button>
+          <button id="btn-gui-bai" type="button" disabled
+            class="px-4 py-2 rounded-xl text-xs md:text-sm font-bold bg-violet-500 hover:bg-violet-400 disabled:opacity-40 disabled:cursor-not-allowed text-white shadow-lg transition hidden">
+            📤 Gửi bài
+          </button>
+          <button id="btn-discard" type="button" disabled
+            class="px-4 py-2 rounded-xl text-xs md:text-sm font-bold bg-rose-500 hover:bg-rose-400 disabled:opacity-40 disabled:cursor-not-allowed text-white shadow-lg transition">
+            👉 Đánh bài
+          </button>
+        </div>
+
+        <!-- Player Hand + Info -->
+        <div class="w-full flex flex-col items-center gap-2">
+          <div id="hand-0" class="flex hand-overlap items-center justify-start sm:justify-center min-h-[96px] md:min-h-[112px] px-3 pt-5 pb-2 overflow-x-auto max-w-full"></div>
+
+          <div class="flex flex-wrap items-center justify-center gap-3 text-xs">
+            <div id="seat-0" class="flex items-center gap-2 bg-slate-950/75 px-3 py-1 rounded-full border border-white/15 transition">
+              <span class="font-bold text-white">Bạn</span>
+              <span class="text-amber-300 font-semibold" id="chips-0">1,000 điểm</span>
+            </div>
+            <div class="bg-slate-950/60 px-3 py-1 rounded-full border border-white/10 text-emerald-200">
+              Điểm bài lẻ: <span id="player-rac-score" class="font-bold text-amber-300">0</span>
+            </div>
+            <div class="flex items-center gap-2 text-[11px] text-slate-300">
+              <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-green-500 inline-block"></span> Phỏm</span>
+              <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block"></span> Đã ăn</span>
+              <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-sky-400 inline-block"></span> Cạ</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Side Panel: In-Game Chat -->
+    <aside id="chat-panel" class="hidden w-full lg:w-72 bg-slate-950/95 border border-sky-800/60 rounded-2xl p-3 flex-col max-h-[340px] lg:max-h-[640px]">
+      <div class="flex items-center justify-between pb-2 mb-2 border-b border-white/10">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-sky-300">💬 Chat trong phòng</h2>
+        <button id="btn-close-chat" type="button" class="text-slate-400 hover:text-white text-xs">✕</button>
+      </div>
+      <div id="chat-messages" class="flex-1 overflow-y-auto space-y-1.5 text-xs pr-1 mb-2 min-h-[140px]"></div>
+      <div class="flex flex-wrap gap-1 mb-2">
+        <button type="button" data-quick-chat="Đánh hay đấy! 👏" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-200">👏 Hay đấy</button>
+        <button type="button" data-quick-chat="Xin con này nhé! 😋" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-200">😋 Xin nhé</button>
+        <button type="button" data-quick-chat="Chờ mình xíu! ⏳" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-200">⏳ Chờ xíu</button>
+        <button type="button" data-quick-chat="Cháy rồi! 🔥" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-200">🔥 Cháy</button>
+      </div>
+      <form id="chat-form" class="flex gap-1.5">
+        <input id="chat-input" type="text" placeholder="Nhập tin nhắn..." maxlength="120"
+          class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-sky-500" />
+        <button type="submit" class="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs">Gửi</button>
+      </form>
+    </aside>
+
+    <!-- Side Panel: Game Log (Collapsible on mobile, side panel on desktop if toggled) -->
+    <aside id="log-panel" class="hidden w-full lg:w-72 bg-slate-950/90 border border-emerald-900/60 rounded-2xl p-3 flex-col max-h-[300px] lg:max-h-[640px]">
+      <div class="flex items-center justify-between pb-2 mb-2 border-b border-white/10">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-emerald-300">Nhật ký ván đấu</h2>
+        <button id="btn-close-log" type="button" class="text-slate-400 hover:text-white text-xs">✕</button>
+      </div>
+      <div id="log-list" class="flex-1 overflow-y-auto space-y-1.5 text-xs text-slate-300 pr-1"></div>
+    </aside>
+
+  </main>
+
+  <!-- Modal: End of Round Results -->
+  <div id="result-modal" class="hidden fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-emerald-700/60 rounded-2xl max-w-xl w-full p-5 shadow-2xl">
+      <div class="flex items-center justify-between mb-3">
+        <div>
+          <h2 id="result-title" class="text-lg font-extrabold text-amber-300">Kết quả ván đấu</h2>
+          <p id="result-subtitle" class="text-xs text-slate-400"></p>
+        </div>
+        <span class="text-2xl">🏆</span>
+      </div>
+
+      <div id="result-rows" class="space-y-2.5 max-h-[55vh] overflow-y-auto pr-1 mb-4"></div>
+
+      <div class="flex justify-end gap-2">
+        <button id="btn-modal-close" type="button"
+          class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 transition">
+          Xem bàn chơi
+        </button>
+        <button id="btn-modal-next" type="button"
+          class="px-5 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition shadow">
+          ▶ Chơi ván tiếp theo
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Account (Login / Register & History) -->
+  <div id="account-modal" class="hidden fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-violet-500/50 rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="text-base font-bold text-white">👤 Tài khoản & Lưu vết ván đấu</h2>
+        <button id="btn-close-account" type="button" class="text-slate-400 hover:text-white text-sm">✕</button>
+      </div>
+
+      <!-- Auth Form (shown when logged out) -->
+      <div id="account-auth-view" class="space-y-3 text-xs">
+        <div class="flex gap-2 border-b border-white/10 pb-2">
+          <button id="tab-login" type="button" class="flex-1 py-1.5 rounded-lg font-bold bg-violet-600 text-white">Đăng nhập</button>
+          <button id="tab-register" type="button" class="flex-1 py-1.5 rounded-lg font-bold bg-slate-800 text-slate-300">Tạo tài khoản</button>
+        </div>
+        <label class="flex flex-col gap-1">
+          <span class="text-slate-300 font-medium">Tên đăng nhập</span>
+          <input id="acc-username" type="text" placeholder="VD: minh123" maxlength="20"
+            class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-violet-500" />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-slate-300 font-medium">Mật khẩu</span>
+          <input id="acc-password" type="password" placeholder="Nhập mật khẩu..." maxlength="32"
+            class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-violet-500" />
+        </label>
+        <div id="acc-error" class="hidden text-rose-400 text-[11px]"></div>
+        <button id="btn-acc-submit" type="button"
+          class="w-full py-2.5 rounded-xl font-bold bg-violet-500 hover:bg-violet-400 text-white transition">
+          Đăng nhập
+        </button>
+      </div>
+
+      <!-- Profile & Trace History (shown when logged in) -->
+      <div id="account-profile-view" class="hidden space-y-3 text-xs">
+        <div class="bg-slate-950/80 border border-white/10 rounded-xl p-3 flex items-center justify-between">
+          <div>
+            <div class="text-sm font-extrabold text-violet-300" id="prof-username">user</div>
+            <div class="text-[11px] text-slate-400" id="prof-stats">0 ván · 0 thắng</div>
+          </div>
+          <div class="text-right">
+            <div class="text-[10px] text-slate-400">Tổng lãi / lỗ tích lũy</div>
+            <div class="text-sm font-extrabold" id="prof-net">0đ</div>
+          </div>
+        </div>
+        <div>
+          <div class="text-[11px] font-bold text-slate-300 mb-1.5">📜 Lịch sử ván đấu gần đây</div>
+          <div id="prof-history" class="space-y-1.5 max-h-44 overflow-y-auto pr-1 text-[11px]"></div>
+        </div>
+        <div class="flex justify-end gap-2">
+          <button id="btn-acc-logout" type="button"
+            class="px-3 py-1.5 rounded-lg bg-rose-600/80 hover:bg-rose-500 text-white font-bold">
+            Đăng xuất
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Room & Join Requests -->
+  <div id="room-modal" class="hidden fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-emerald-600/50 rounded-2xl max-w-lg w-full p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-base font-bold text-white">🌐 Phòng chơi Online & Chuyển Host</h2>
+          <p class="text-[11px] text-slate-400">Mã phòng: <span class="text-amber-300 font-bold" id="modal-room-code">PHOM-8421</span></p>
+        </div>
+        <button id="btn-close-room" type="button" class="text-slate-400 hover:text-white text-sm">✕</button>
+      </div>
+
+      <!-- Invite Link Copy Bar -->
+      <div class="flex items-center gap-2 bg-slate-950/80 border border-emerald-500/30 rounded-xl px-3 py-2 text-xs">
+        <span class="text-emerald-300 font-semibold shrink-0">🔗 Link riêng:</span>
+        <input id="modal-invite-link" type="text" readonly value=""
+          class="flex-1 bg-transparent text-slate-200 focus:outline-none truncate" />
+        <button id="btn-copy-modal-link" type="button"
+          class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] shrink-0 transition">
+          📋 Copy link
+        </button>
+      </div>
+
+      <!-- Simulate / Send Join Request -->
+      <div class="bg-slate-950/70 border border-white/10 rounded-xl p-3 space-y-2.5">
+        <div class="text-xs font-bold text-emerald-300">📩 Gửi yêu cầu xin vào bàn (Khách)</div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+          <input id="join-req-name" type="text" placeholder="Tên người chơi (VD: Hùng)" maxlength="18"
+            class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white focus:outline-none focus:border-emerald-500" />
+          <input id="join-req-buyin" type="number" min="100" step="100" value="1000" placeholder="Số điểm muốn bắt đầu"
+            class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white focus:outline-none focus:border-emerald-500" />
+        </div>
+        <div class="flex justify-end">
+          <button id="btn-send-join-req" type="button"
+            class="px-3 py-1.5 rounded-lg text-xs font-bold bg-sky-500 hover:bg-sky-400 text-slate-950 transition">
+            ➕ Gửi Request vào bàn
+          </button>
+        </div>
+      </div>
+
+      <!-- Pending Requests List (Host Approval) -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-amber-300">🛡️ Yêu cầu chờ Chủ phòng duyệt</span>
+          <span class="text-[11px] text-slate-400">Duyệt sẽ thay thế 1 Bot trên bàn</span>
+        </div>
+        <div id="pending-req-list" class="space-y-2 max-h-36 overflow-y-auto pr-1 text-xs"></div>
+      </div>
+
+      <!-- Spectators (Viewers) List -->
+      <div class="space-y-1.5 border-t border-white/10 pt-3">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-emerald-300">👁️ Khán giả đang xem (<span id="spectator-count">0</span>)</span>
+          <button id="btn-test-spectator" type="button" class="text-[11px] px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 border border-sky-500/30">
+            👁️ Test góc nhìn Khán giả
+          </button>
+        </div>
+        <div id="spectators-list" class="flex flex-wrap gap-1.5 text-[11px] text-slate-300"></div>
+      </div>
+
+      <!-- Peek Card Requests (Xin xem bài & Duyệt) -->
+      <div class="space-y-2 border-t border-white/10 pt-3">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-violet-300">👁️ Yêu cầu xin xem bài của bạn</span>
+          <button id="btn-sim-peek-req" type="button" class="text-[11px] px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-violet-300 border border-violet-500/30">
+            ➕ Giả lập xin xem bài
+          </button>
+        </div>
+        <div id="peek-req-list" class="space-y-1.5 text-xs"></div>
+      </div>
+
+      <!-- Seat List, Xin xem bài, Transfer Host & Kick -->
+      <div class="space-y-2 border-t border-white/10 pt-3">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-sky-300">👑 Thành viên · Chuyển Host · Kick</span>
+          <button id="btn-reclaim-host" type="button" class="hidden text-[11px] px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-400/30">
+            Nhận lại Host (Test)
+          </button>
+        </div>
+        <div id="host-seats-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs"></div>
+      </div>
+
+      <div class="flex justify-end">
+        <button id="btn-ok-room" type="button"
+          class="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-white transition">
+          Đóng
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Total Profit & Loss (Bảng Lãi/Lỗ Tổng) -->
+  <div id="pnl-modal" class="hidden fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-amber-500/50 rounded-2xl max-w-lg w-full p-5 shadow-2xl">
+      <div class="flex items-center justify-between mb-3">
+        <div>
+          <h2 class="text-base font-bold text-amber-300">📊 Bảng Tổng Kết Lãi / Lỗ</h2>
+          <p class="text-[11px] text-slate-400" id="pnl-subtitle">Tổng hợp qua 0 ván đấu</p>
+        </div>
+        <button id="btn-close-pnl" type="button" class="text-slate-400 hover:text-white text-sm">✕</button>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs text-left border-collapse">
+          <thead>
+            <tr class="border-b border-white/15 text-slate-400">
+              <th class="py-2 pr-2">Người chơi</th>
+              <th class="py-2 px-2 text-right">Điểm bắt đầu</th>
+              <th class="py-2 px-2 text-right">Hiện có</th>
+              <th class="py-2 pl-2 text-right">Lãi / Lỗ tổng</th>
+            </tr>
+          </thead>
+          <tbody id="pnl-tbody" class="divide-y divide-white/10"></tbody>
+        </table>
+      </div>
+      <div class="mt-4 flex justify-end gap-2">
+        <button id="btn-reset-pnl" type="button"
+          class="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 transition">
+          Reset điểm về gốc
+        </button>
+        <button id="btn-ok-pnl" type="button"
+          class="px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition">
+          Đóng
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Settings -->
+  <div id="settings-modal" class="hidden fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-base font-bold text-white">⚙️ Cài đặt ván đấu</h2>
+        <button id="btn-close-settings" type="button" class="text-slate-400 hover:text-white text-sm">✕</button>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5 text-xs">
+        <label class="flex flex-col gap-1 col-span-2">
+          <span class="text-slate-300 font-medium">⏱️ Thời gian mỗi lượt</span>
+          <select id="modal-turn-time" class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-2 text-white">
+            <option value="0">Không giới hạn</option>
+            <option value="15">15 giây</option>
+            <option value="20" selected>20 giây</option>
+            <option value="30">30 giây</option>
+            <option value="45">45 giây</option>
+            <option value="60">60 giây (1 phút)</option>
+            <option value="90">90 giây (1.5 phút)</option>
+            <option value="120">120 giây (2 phút)</option>
+            <option value="180">180 giây (3 phút)</option>
+          </select>
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-slate-300 font-medium">1️⃣ Điểm ăn con thứ 1</span>
+          <input id="modal-eat1-points" type="number" min="0" step="5" value="20"
+            class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-2 text-white" />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-slate-300 font-medium">2️⃣ Điểm ăn con thứ 2</span>
+          <input id="modal-eat2-points" type="number" min="0" step="5" value="40"
+            class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-2 text-white" />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-slate-300 font-medium">🏆 Điểm Ù thường</span>
+          <input id="modal-u-thuong" type="number" min="0" step="10" value="50"
+            class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-2 text-white" />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-slate-300 font-medium">👑 Điểm Ù tròn (10 lá)</span>
+          <input id="modal-u-tron" type="number" min="0" step="10" value="100"
+            class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-2 text-white" />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-slate-300 font-medium">🥈 Về Nhì trừ</span>
+          <input id="modal-rank2-loss" type="number" min="0" step="5" value="10"
+            class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-2 text-white" />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-slate-300 font-medium">🥉 Về Ba trừ</span>
+          <input id="modal-rank3-loss" type="number" min="0" step="5" value="20"
+            class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-2 text-white" />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-slate-300 font-medium">💀 Về Bét trừ</span>
+          <input id="modal-rank4-loss" type="number" min="0" step="5" value="30"
+            class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-2 text-white" />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-slate-300 font-medium">🔥 Bài Cháy (Móm) trừ</span>
+          <input id="modal-chay-loss" type="number" min="0" step="5" value="40"
+            class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-2 text-white" />
+        </label>
+        <label class="flex flex-col gap-1 col-span-2">
+          <span class="text-slate-300 font-medium">💥 Điểm Ù Đền</span>
+          <input id="modal-u-den" type="number" min="0" step="10" value="150"
+            class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-2 text-white" />
+        </label>
+        <label class="flex items-center gap-2 text-slate-300 cursor-pointer pt-1 col-span-2">
+          <input id="modal-double-chot" type="checkbox" checked class="rounded accent-emerald-500" />
+          <span>Ăn chốt (vòng 4) tính x2 điểm ăn</span>
+        </label>
+        <label class="flex items-center gap-2 text-slate-300 cursor-pointer col-span-2">
+          <input id="modal-allow-send" type="checkbox" checked class="rounded accent-emerald-500" />
+          <span>📤 Cho phép gửi bài vào Phỏm đã hạ</span>
+        </label>
+      </div>
+      <div class="mt-4 flex justify-end gap-2">
+        <button id="btn-cancel-settings" type="button"
+          class="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 transition">
+          Hủy
+        </button>
+        <button id="btn-save-settings" type="button"
+          class="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition">
+          Lưu cài đặt
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Rules -->
+  <div id="rules-modal" class="hidden fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-5 shadow-2xl">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-base font-bold text-white">📖 Luật chơi Phỏm (Tá Lả) tóm tắt</h2>
+        <button id="btn-close-rules" type="button" class="text-slate-400 hover:text-white text-sm">✕</button>
+      </div>
+      <div class="space-y-2.5 text-xs text-slate-300 leading-relaxed max-h-[60vh] overflow-y-auto pr-1">
+        <p><strong class="text-emerald-300">1. Chia bài:</strong> 4 người chơi, người đánh đầu được 10 lá, 3 người còn lại 9 lá. Phần dư đặt ở giữa làm Nọc.</p>
+        <p><strong class="text-emerald-300">2. Phỏm hợp lệ:</strong>
+          <br>• <strong>Phỏm ngang:</strong> 3 hoặc 4 lá cùng số (ví dụ: 7♠ 7♣ 7♦).
+          <br>• <strong>Phỏm dọc:</strong> Từ 3 lá liên tiếp đồng chất trở lên (ví dụ: 4♥ 5♥ 6♥).
+        </p>
+        <p><strong class="text-emerald-300">3. Trong mỗi lượt (4 vòng):</strong>
+          <br>• Bạn có thể <strong>Ăn</strong> lá bài người ngay trước vừa đánh nếu nó ghép được thành Phỏm trên tay bạn. Nếu không ăn, bạn <strong>Bốc 1 lá</strong> từ Nọc.
+          <br>• Sau đó chọn 1 lá bài lẻ để <strong>Đánh</strong> (không được đánh lá đã ăn hoặc phá vỡ phỏm chứa lá đã ăn).
+        </p>
+        <p><strong class="text-emerald-300">4. Vòng 4 (Hạ Phỏm & Gửi bài):</strong>
+          <br>• Đến lượt thứ 4, sau khi Bốc/Ăn, bạn bấm <strong>Hạ Phỏm</strong> để trình bày các bộ Phỏm của mình.
+          <br>• Nếu còn lá bài lẻ ghép được vào Phỏm của người đã hạ trước đó, hãy bấm <strong>Gửi bài</strong> để giảm điểm bài lẻ, rồi đánh lá cuối cùng.
+        </p>
+        <p><strong class="text-emerald-300">5. Tính điểm & Thắng:</strong>
+          <br>• <strong>Ù:</strong> 0 điểm bài lẻ (toàn bộ bài trên tay đều nằm trong Phỏm) → Thắng ngay lập tức!
+          <br>• <strong>Hết 4 vòng:</strong> Ai không có phỏm nào bị tính <strong>Móm (Cháy)</strong> và xếp cuối. Trong số người có phỏm, ai ít điểm bài lẻ hơn (A=1, 2–10=số, J=11, Q=12, K=13) sẽ thắng.
+        </p>
+      </div>
+      <div class="mt-4 flex justify-end">
+        <button id="btn-ok-rules" type="button"
+          class="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition">
+          Đã hiểu
+        </button>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+  const socket = io();
+
+  const SUITS = [
+    { id: 0, symbol: '♠', name: 'Bích', cls: 'suit-spade' },
+    { id: 1, symbol: '♣', name: 'Tép', cls: 'suit-club' },
+    { id: 2, symbol: '♦', name: 'Rô', cls: 'suit-diamond' },
+    { id: 3, symbol: '♥', name: 'Cơ', cls: 'suit-heart' }
+  ];
+  const RANK_LABELS = { 1:'A',2:'2',3:'3',4:'4',5:'5',6:'6',7:'7',8:'8',9:'9',10:'10',11:'J',12:'Q',13:'K' };
+
+  let audioCtx = null;
+  let soundEnabled = true;
+  function playTone(freq, duration = 0.08, type = 'triangle', gainVal = 0.08) {
+    if (!soundEnabled) return;
+    try {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        audioCtx = new AC();
+      }
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+      gain.gain.setValueAtTime(gainVal, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.start(); osc.stop(audioCtx.currentTime + duration);
+    } catch (_) {}
+  }
+  const sfx = {
+    draw: () => playTone(440, 0.07, 'triangle', 0.07),
+    discard: () => playTone(260, 0.08, 'sine', 0.07),
+    eat: () => { playTone(520, 0.08, 'triangle', 0.09); setTimeout(() => playTone(680, 0.1, 'triangle', 0.09), 70); },
+    phom: () => { playTone(587, 0.09, 'sine', 0.09); setTimeout(() => playTone(784, 0.14, 'sine', 0.09), 90); }
+  };
+
+  function cardLabel(c) { return `${RANK_LABELS[c.rank]}${SUITS[c.suit].symbol}`; }
+  function cardPoints(c) { return c.rank; }
+
+  function generateCandidatePhoms(cards) {
+    const candidates = [];
+    const byRank = new Map(), bySuit = new Map();
+    for (const c of cards) {
+      if (!byRank.has(c.rank)) byRank.set(c.rank, []);
+      byRank.get(c.rank).push(c);
+      if (!bySuit.has(c.suit)) bySuit.set(c.suit, []);
+      bySuit.get(c.suit).push(c);
+    }
+    for (const g of byRank.values()) {
+      if (g.length === 3) candidates.push(g);
+      if (g.length === 4) {
+        candidates.push(g);
+        for (let i = 0; i < 4; i++) candidates.push(g.filter((_, idx) => idx !== i));
+      }
+    }
+    for (const g of bySuit.values()) {
+      if (g.length < 3) continue;
+      const s = [...g].sort((a, b) => a.rank - b.rank);
+      for (let i = 0; i < s.length; i++) {
+        const run = [s[i]];
+        for (let j = i + 1; j < s.length; j++) {
+          if (s[j].rank === run[run.length - 1].rank + 1) {
+            run.push(s[j]);
+            if (run.length >= 3) candidates.push([...run]);
+          } else break;
+        }
+      }
+    }
+    return candidates;
+  }
+
+  function findBestPhomPartition(cards, mustIncludeIds = []) {
+    const candidates = generateCandidatePhoms(cards);
+    const idToIdx = new Map(cards.map((c, i) => [c.id, i]));
+    const mustMask = mustIncludeIds.reduce((m, id) => {
+      const idx = idToIdx.get(id);
+      return idx !== undefined ? m | (1 << idx) : m;
+    }, 0);
+    const candMasks = candidates.map(ph => ({
+      phom: ph,
+      mask: ph.reduce((m, c) => m | (1 << idToIdx.get(c.id)), 0),
+      pts: ph.reduce((s, c) => s + c.rank, 0)
+    }));
+    const totalPts = cards.reduce((s, c) => s + c.rank, 0);
+    let bestSaved = -1, bestCombo = [];
+    function dfs(idx, used, saved, chosen) {
+      if ((used & mustMask) === mustMask && saved > bestSaved) {
+        bestSaved = saved; bestCombo = [...chosen];
+      }
+      for (let i = idx; i < candMasks.length; i++) {
+        const it = candMasks[i];
+        if ((used & it.mask) !== 0) continue;
+        chosen.push(it.phom);
+        dfs(i + 1, used | it.mask, saved + it.pts, chosen);
+        chosen.pop();
+      }
+    }
+    dfs(0, 0, 0, []);
+    if (bestSaved === -1) return null;
+    const usedIds = new Set(bestCombo.flat().map(c => c.id));
+    return { phoms: bestCombo, rac: cards.filter(c => !usedIds.has(c.id)), score: totalPts - bestSaved };
+  }
+
+  function findCaPairs(racCards) {
+    const caIds = new Set();
+    for (let i = 0; i < racCards.length; i++) {
+      for (let j = i + 1; j < racCards.length; j++) {
+        const a = racCards[i], b = racCards[j];
+        if (a.rank === b.rank || (a.suit === b.suit && Math.abs(a.rank - b.rank) <= 2)) {
+          caIds.add(a.id); caIds.add(b.id);
+        }
+      }
+    }
+    return caIds;
+  }
+
+  // ==================== CLIENT UI STATE ====================
+  let room = null;
+  let currentAccount = null;
+  let authMode = 'login';
+  let selectedCardId = null;
+  let haSelectMode = false;
+  let haSelectedIds = [];
+  let sortMode = 'phom';
+  let customOrder = [];
+  let lastShownDrawnId = null;
+  let unreadChat = 0;
+  let lastPhase = 'WELCOME';
+
+  function showToast(msg, tone = 'info') {
+    const container = document.getElementById('toast-container');
+    const el = document.createElement('div');
+    const colors = {
+      info: 'bg-slate-900/95 border-emerald-500/60 text-white',
+      warn: 'bg-amber-950/95 border-amber-400 text-amber-200',
+      win: 'bg-emerald-900/95 border-amber-300 text-amber-200 font-bold'
+    };
+    el.className = `toast-anim px-4 py-2 rounded-xl border shadow-xl text-xs md:text-sm ${colors[tone] || colors.info}`;
+    el.textContent = msg;
+    container.appendChild(el);
+    setTimeout(() => el.remove(), 2600);
+  }
+
+  function copyInviteLink() {
+    if (!room) return;
+    const link = `${window.location.origin}/?room=${room.code}`;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(link).then(() => showToast(`📋 Đã copy link mời: ${link}`)).catch(() => fallbackCopy(link));
+    } else fallbackCopy(link);
+  }
+  function fallbackCopy(text) {
+    const ta = document.createElement('textarea');
+    ta.value = text; document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); showToast(`📋 Đã copy link mời: ${text}`); } catch (_) {}
+    ta.remove();
+  }
+
+  function createCardEl(card, options = {}) {
+    const { size = 'player', faceDown = false, clickable = false, selected = false, badgeClass = '' } = options;
+    const el = document.createElement('div');
+    const sizeCls = size === 'mini' ? 'mini' : size === 'micro' ? 'micro' : 'player-card';
+    if (faceDown) {
+      el.className = `playing-card ${sizeCls} card-back`;
+      return el;
+    }
+    const suit = SUITS[card.suit];
+    const rankStr = RANK_LABELS[card.rank];
+    el.className = `playing-card ${sizeCls} ${suit.cls} ${clickable ? 'clickable' : ''} ${selected ? 'selected' : ''} ${badgeClass}`;
+    if (size === 'micro') {
+      el.innerHTML = `<div class="p-0.5 pl-1 leading-none flex flex-col items-center w-fit text-[9px] font-bold"><span>${rankStr}</span><span>${suit.symbol}</span></div><div class="absolute bottom-0.5 right-1 leading-none font-extrabold text-base pointer-events-none">${rankStr}</div>`;
+    } else if (size === 'mini') {
+      el.innerHTML = `<div class="p-1 leading-none flex flex-col items-center w-fit text-[10px] font-bold"><span>${rankStr}</span><span>${suit.symbol}</span></div><div class="absolute bottom-1 right-1.5 leading-none font-extrabold text-xl pointer-events-none">${rankStr}</div>`;
+    } else {
+      el.innerHTML = `<div class="p-1.5 leading-none flex flex-col items-center w-fit"><span class="font-bold text-xs md:text-sm">${rankStr}</span><span class="text-xs md:text-sm">${suit.symbol}</span></div><div class="absolute bottom-1.5 right-2 leading-none font-extrabold text-3xl md:text-4xl tracking-tight pointer-events-none">${rankStr}</div>`;
+    }
+    return el;
+  }
+
+  function getOrderedHand(me) {
+    if (!me) return [];
+    const ids = me.hand.map(c => c.id);
+    customOrder = customOrder.filter(id => ids.includes(id));
+    ids.forEach(id => { if (!customOrder.includes(id)) customOrder.push(id); });
+
+    let cards = [...me.hand];
+    if (sortMode === 'rank') cards.sort((a, b) => a.rank - b.rank || a.suit - b.suit);
+    else if (sortMode === 'suit') cards.sort((a, b) => a.suit - b.suit || a.rank - b.rank);
+    else if (sortMode === 'phom') {
+      const part = findBestPhomPartition(cards, me.eatenIds || []);
+      if (part) {
+        const phomCards = part.phoms.flat();
+        const racSorted = [...part.rac].sort((a, b) => a.rank - b.rank || a.suit - b.suit);
+        cards = [...phomCards, ...racSorted];
+      }
+    } else {
+      cards.sort((a, b) => customOrder.indexOf(a.id) - customOrder.indexOf(b.id));
+    }
+    return cards;
+  }
+
+  function moveSelectedCard(delta) {
+    if (!room || !selectedCardId) return;
+    const me = room.players.find(p => p.id === socket.id);
+    if (!me) return;
+    if (sortMode !== 'manual') {
+      customOrder = getOrderedHand(me).map(c => c.id);
+      sortMode = 'manual';
+    }
+    const idx = customOrder.indexOf(selectedCardId);
+    if (idx === -1 || idx + delta < 0 || idx + delta >= customOrder.length) return;
+    [customOrder[idx], customOrder[idx + delta]] = [customOrder[idx + delta], customOrder[idx]];
+    renderAll();
+  }
+
+  function renderAll() {
+    if (!room) {
+      document.getElementById('welcome-box').classList.remove('hidden');
+      document.getElementById('lobby-box').classList.add('hidden');
+      document.getElementById('turn-instruction').textContent = 'Tạo phòng mới hoặc xin vào bàn';
+      document.getElementById('turn-timer-badge').classList.add('hidden');
+      return;
+    }
+
+    const isHost = room.hostId === socket.id;
+    const myIdx = room.players.findIndex(p => p.id === socket.id);
+    const isSpectator = myIdx === -1;
+    const me = !isSpectator ? room.players[myIdx] : null;
+
+    document.getElementById('welcome-box').classList.add('hidden');
+    document.getElementById('lobby-box').classList.toggle('hidden', room.phase !== 'IDLE');
+    document.getElementById('spectator-banner').classList.toggle('hidden', !isSpectator);
+
+    const link = `${window.location.origin}/?room=${room.code}`;
+    document.getElementById('lobby-room-code').textContent = room.code;
+    document.getElementById('modal-room-code').textContent = room.code;
+    document.getElementById('lobby-invite-link').value = link;
+    document.getElementById('modal-invite-link').value = link;
+    const hostP = room.players.find(p => p.id === room.hostId);
+    document.getElementById('lobby-host-label').textContent = `👑 Chủ phòng: ${hostP ? hostP.name : '...'}`;
+
+    // Disable lobby settings if not Host
+    ['lobby-turn-time','lobby-eat1-points','lobby-eat2-points','lobby-u-thuong','lobby-u-tron','lobby-rank2-loss','lobby-rank3-loss','lobby-rank4-loss','lobby-chay-loss','lobby-u-den','lobby-double-chot','lobby-allow-send','btn-start-game'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.disabled = !isHost || (id === 'btn-start-game' && room.players.length < 2);
+    });
+    if (isHost && room.phase === 'IDLE') {
+      document.getElementById('btn-start-game').textContent = room.players.length < 2 ? '⏳ Chờ thêm bạn vào phòng (tối thiểu 2 người)' : '▶ Bắt đầu ván bài';
+    }
+
+    // Round & Turn Banner
+    const minDisc = room.players.length ? Math.min(...room.players.map(p => p.discards.length)) : 0;
+    document.getElementById('round-indicator').textContent = `Vòng ${Math.min(4, minDisc + 1)}/4`;
+    const curP = room.players[room.currentTurnIdx];
+    let instr = '';
+    if (room.phase === 'IDLE') instr = `Phòng chờ (${room.players.length}/4 người)`;
+    else if (room.phase === 'END') instr = 'Ván đấu đã kết thúc';
+    else if (!isSpectator && room.currentTurnIdx === myIdx) {
+      instr = room.phase === 'DRAW_OR_EAT' ? '👉 Lượt bạn: Bốc bài hoặc Ăn bài!' : '👉 Lượt bạn: Chọn 1 lá bài lẻ để Đánh!';
+    } else {
+      instr = `Đang đến lượt ${curP ? curP.name : '...'}...`;
+    }
+    document.getElementById('turn-instruction').textContent = instr;
+    document.getElementById('header-status').textContent = `Phòng ${room.code} · Ván ${room.matchCount} · ${instr}`;
+    document.getElementById('noc-count').textContent = room.deckCount;
+    document.getElementById('noc-pile').style.opacity = room.deckCount > 0 ? '1' : '0.35';
+
+    // Map players onto 4 seats relative to viewer (anchor = myIdx or 0)
+    const anchor = myIdx >= 0 ? myIdx : 0;
+    const n = room.players.length;
+    const seatMap = new Array(4).fill(null);
+    if (n === 1) seatMap[0] = room.players[0];
+    else if (n === 2) { seatMap[0] = room.players[anchor]; seatMap[2] = room.players[(anchor + 1) % 2]; }
+    else if (n === 3) { seatMap[0] = room.players[anchor]; seatMap[1] = room.players[(anchor + 1) % 3]; seatMap[3] = room.players[(anchor + 2) % 3]; }
+    else if (n === 4) { for (let k = 0; k < 4; k++) seatMap[k] = room.players[(anchor + k) % 4]; }
+
+    for (let seatIdx = 0; seatIdx < 4; seatIdx++) {
+      const p = seatMap[seatIdx];
+      const seatEl = document.getElementById(`seat-${seatIdx}`);
+      const handEl = document.getElementById(`hand-${seatIdx}`);
+      const discEl = document.getElementById(`discards-${seatIdx}`);
+      const eatenEl = document.getElementById(`eaten-${seatIdx}`);
+      const phomsEl = document.getElementById(`phoms-${seatIdx}`);
+      if (!p) {
+        if (seatIdx > 0) seatEl.parentElement.classList.add('hidden');
+        handEl.innerHTML = ''; discEl.innerHTML = ''; phomsEl.innerHTML = '';
+        if (eatenEl) eatenEl.classList.add('hidden');
+        continue;
+      }
+      if (seatIdx > 0) seatEl.parentElement.classList.remove('hidden');
+      const pActualIdx = room.players.findIndex(x => x.id === p.id);
+      seatEl.classList.toggle('turn-active', room.phase !== 'IDLE' && room.phase !== 'END' && room.currentTurnIdx === pActualIdx);
+      const nameSpan = seatEl.querySelector('.font-bold.text-white');
+      if (nameSpan) nameSpan.textContent = (p.id === room.hostId ? '👑 ' : '') + p.name;
+      const net = p.chips - p.initialChips;
+      document.getElementById(`chips-${seatIdx}`).textContent = `${p.chips.toLocaleString('vi-VN')}đ${net === 0 ? '' : (net > 0 ? ` (+${net})` : ` (${net})`)}`;
+      if (seatIdx > 0) document.getElementById(`badge-${seatIdx}`).textContent = `${p.handCount} lá`;
+
+      // Render Hand
+      handEl.innerHTML = '';
+      if (seatIdx === 0 && !isSpectator && me) {
+        if (me.lastDrawnCardId && me.lastDrawnCardId !== lastShownDrawnId) {
+          const dc = me.hand.find(x => x.id === me.lastDrawnCardId);
+          if (dc) showToast(`🃏 Bạn vừa bốc: ${cardLabel(dc)}`);
+          lastShownDrawnId = me.lastDrawnCardId;
+        } else if (!me.lastDrawnCardId) lastShownDrawnId = null;
+
+        const ordered = getOrderedHand(me);
+        const part = findBestPhomPartition(ordered, me.eatenIds || []);
+        const phomIds = new Set(part ? part.phoms.flat().map(c => c.id) : []);
+        const caIds = part ? findCaPairs(part.rac) : new Set();
+        document.getElementById('player-rac-score').textContent = part ? part.score : ordered.reduce((s, c) => s + cardPoints(c), 0);
+
+        ordered.forEach(c => {
+          let badgeClass = '';
+          if (me.eatenIds.includes(c.id)) badgeClass = 'eaten-lock';
+          else if (phomIds.has(c.id)) badgeClass = 'in-phom';
+          else if (caIds.has(c.id)) badgeClass = 'ca-pair';
+          const isDrawn = me.lastDrawnCardId === c.id;
+          const isSel = haSelectMode ? haSelectedIds.includes(c.id) : selectedCardId === c.id;
+          const cardEl = createCardEl(c, {
+            size: 'player', clickable: true, selected: isSel,
+            badgeClass: isDrawn ? `${badgeClass} ring-2 ring-cyan-300` : badgeClass
+          });
+          if (isDrawn) {
+            const tag = document.createElement('span');
+            tag.className = 'absolute -top-2 right-1 px-1 rounded bg-cyan-400 text-slate-950 font-extrabold text-[9px] shadow pointer-events-none';
+            tag.textContent = 'MỚI';
+            cardEl.appendChild(tag);
+          }
+          cardEl.draggable = true;
+          cardEl.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', String(c.id)); cardEl.classList.add('dragging'); });
+          cardEl.addEventListener('dragend', () => cardEl.classList.remove('dragging'));
+          cardEl.addEventListener('dragover', (e) => { e.preventDefault(); cardEl.classList.add('drag-over'); });
+          cardEl.addEventListener('dragleave', () => cardEl.classList.remove('drag-over'));
+          cardEl.addEventListener('drop', (e) => {
+            e.preventDefault(); cardEl.classList.remove('drag-over');
+            const draggedId = Number(e.dataTransfer.getData('text/plain'));
+            if (!draggedId || draggedId === c.id) return;
+            if (sortMode !== 'manual') customOrder = ordered.map(x => x.id);
+            const fromI = customOrder.indexOf(draggedId), toI = customOrder.indexOf(c.id);
+            if (fromI === -1 || toI === -1) return;
+            const [mv] = customOrder.splice(fromI, 1);
+            customOrder.splice(toI, 0, mv);
+            sortMode = 'manual'; selectedCardId = draggedId;
+            renderAll();
+          });
+          cardEl.addEventListener('click', () => {
+            if (haSelectMode) {
+              haSelectedIds = haSelectedIds.includes(c.id) ? haSelectedIds.filter(id => id !== c.id) : [...haSelectedIds, c.id];
+            } else {
+              selectedCardId = selectedCardId === c.id ? null : c.id;
+            }
+            renderAll();
+          });
+          handEl.appendChild(cardEl);
+        });
+      } else {
+        const showFace = (p.hand && p.hand.length > 0);
+        if (showFace) {
+          p.hand.forEach(c => handEl.appendChild(createCardEl(c, { size: 'micro' })));
+        } else {
+          for (let k = 0; k < p.handCount; k++) handEl.appendChild(createCardEl({}, { size: 'micro', faceDown: true }));
+        }
+      }
+
+      // Render Discards directly at player seat
+      discEl.innerHTML = '';
+      p.discards.forEach((c, dIdx) => {
+        const isLast = room.lastDiscard && room.lastDiscard.fromPlayerId === p.id && dIdx === p.discards.length - 1;
+        discEl.appendChild(createCardEl(c, { size: 'mini', badgeClass: isLast ? 'ring-2 ring-amber-400' : '' }));
+      });
+
+      // Render Eaten Cards separately with "⚡ Đã ăn:" label
+      if (eatenEl) {
+        eatenEl.innerHTML = '';
+        eatenEl.classList.toggle('hidden', !p.eatenCards || p.eatenCards.length === 0);
+        if (p.eatenCards && p.eatenCards.length > 0) {
+          const lbl = document.createElement('span');
+          lbl.className = 'text-[10px] font-bold text-amber-300 mr-1.5 shrink-0';
+          lbl.textContent = '⚡ Đã ăn:';
+          eatenEl.appendChild(lbl);
+          p.eatenCards.forEach(c => eatenEl.appendChild(createCardEl(c, { size: 'mini', badgeClass: 'eaten-lock' })));
+        }
+      }
+
+      // Render Laid Down Phỏms clearly
+      phomsEl.innerHTML = '';
+      (p.laidPhoms || []).forEach((phom, pIdx) => {
+        const group = document.createElement('div');
+        group.className = 'flex items-center gap-1 bg-emerald-950/90 px-2 py-1 rounded-lg border border-emerald-400/60 shadow';
+        const lbl = document.createElement('span');
+        lbl.className = 'text-[10px] font-bold text-emerald-300 mr-0.5';
+        lbl.textContent = `Phỏm ${pIdx + 1}:`;
+        group.appendChild(lbl);
+        const wrap = document.createElement('div');
+        wrap.className = 'flex mini-overlap';
+        phom.forEach(c => wrap.appendChild(createCardEl(c, { size: 'mini' })));
+        group.appendChild(wrap);
+        phomsEl.appendChild(group);
+      });
+    }
+
+    // Action buttons
+    const isMyTurn = !isSpectator && room.currentTurnIdx === myIdx && room.phase !== 'IDLE' && room.phase !== 'END';
+    document.getElementById('btn-draw').disabled = !(isMyTurn && room.phase === 'DRAW_OR_EAT' && room.deckCount > 0);
+    document.getElementById('btn-eat').disabled = !(isMyTurn && room.phase === 'DRAW_OR_EAT' && room.lastDiscard);
+    const canTurn4 = isMyTurn && room.phase === 'DISCARD' && me && me.discards.length >= 3;
+    const btnToggleHa = document.getElementById('btn-toggle-ha-mode');
+    btnToggleHa.classList.toggle('hidden', !canTurn4);
+    btnToggleHa.textContent = haSelectMode ? '✖ Hủy chọn Phỏm' : '☑️ Chọn lá Hạ Phỏm';
+    const btnHa = document.getElementById('btn-ha-phom');
+    btnHa.classList.toggle('hidden', !(canTurn4 && haSelectMode));
+    btnHa.disabled = !(canTurn4 && haSelectMode && haSelectedIds.length >= 3);
+    const btnGui = document.getElementById('btn-gui-bai');
+    const showSend = Boolean(room.settings?.allowSendCard && canTurn4 && me && me.hasLaidDown);
+    btnGui.classList.toggle('hidden', !showSend);
+    btnGui.disabled = !(showSend && selectedCardId !== null);
+    document.getElementById('btn-discard').disabled = !(isMyTurn && room.phase === 'DISCARD' && selectedCardId !== null);
+
+    // Move left/right & sort highlights
+    const selI = customOrder.indexOf(selectedCardId);
+    document.getElementById('btn-move-left').disabled = selI <= 0;
+    document.getElementById('btn-move-right').disabled = selI === -1 || selI >= customOrder.length - 1;
+    const modeMap = { rank:'btn-sort-rank', suit:'btn-sort-suit', phom:'btn-auto-group', manual:'btn-sort-manual' };
+    Object.entries(modeMap).forEach(([m, id]) => {
+      const b = document.getElementById(id);
+      if (b) { b.classList.toggle('ring-2', sortMode === m); b.classList.toggle('ring-amber-400', sortMode === m); }
+    });
+
+    renderRoomModalContent();
+    renderChat();
+    if (room.phase === 'END' && lastPhase !== 'END') showResultModal();
+    lastPhase = room.phase;
+  }
+
+  function showResultModal() {
+    if (!room) return;
+    const rowsEl = document.getElementById('result-rows');
+    rowsEl.innerHTML = '';
+    const sorted = [...room.players].sort((a, b) => (b.roundDelta || 0) - (a.roundDelta || 0));
+    document.getElementById('result-title').textContent = `Kết quả ván #${room.matchCount}`;
+    document.getElementById('result-subtitle').textContent = sorted[0]?.isU ? `🎉 ${sorted[0].name} Ù!` : `🥇 ${sorted[0]?.name} về Nhất`;
+    sorted.forEach(p => {
+      const row = document.createElement('div');
+      row.className = 'p-3 rounded-xl border bg-slate-800/60 border-white/10 flex items-center justify-between text-xs';
+      row.innerHTML = `<span class="font-bold text-white">${p.isU ? '👑 ' : ''}${p.name}</span><span class="font-bold ${p.roundDelta >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${p.roundDelta >= 0 ? '+' : ''}${p.roundDelta}đ</span>`;
+      rowsEl.appendChild(row);
+    });
+    const nextBtn = document.getElementById('btn-modal-next');
+    nextBtn.classList.toggle('hidden', room.hostId !== socket.id);
+    document.getElementById('result-modal').classList.remove('hidden');
+  }
+
+  function renderRoomModalContent() {
+    if (!room) return;
+    const reqs = room.pendingRequests || [];
+    const badge = document.getElementById('req-badge');
+    const lCount = document.getElementById('lobby-req-count');
+    if (badge) { badge.textContent = String(reqs.length); badge.classList.toggle('hidden', reqs.length === 0); }
+    if (lCount) lCount.textContent = String(reqs.length);
+
+    const list = document.getElementById('pending-req-list');
+    list.innerHTML = reqs.length === 0
+      ? '<div class="text-slate-500 text-center py-2">Chưa có yêu cầu vào bàn nào.</div>'
+      : reqs.map(q => `<div class="flex items-center justify-between bg-slate-950/80 border border-white/10 rounded-lg px-3 py-2">
+          <div><div class="font-bold text-white">${q.name}</div><div class="text-[11px] text-amber-300">Xin vào: ${q.buyIn.toLocaleString('vi-VN')}đ</div></div>
+          <div class="flex gap-1.5">
+            <button type="button" onclick="window.__approveJoin('${q.socketId}')" class="px-2.5 py-1 rounded bg-emerald-500 text-slate-950 font-bold text-[11px]">✅ Duyệt</button>
+            <button type="button" onclick="window.__rejectJoin('${q.socketId}')" class="px-2.5 py-1 rounded bg-rose-600 text-white font-bold text-[11px]">❌ Từ chối</button>
+          </div></div>`).join('');
+
+    const specList = document.getElementById('spectators-list');
+    document.getElementById('spectator-count').textContent = String((room.spectators || []).length);
+    specList.innerHTML = (room.spectators || []).length === 0
+      ? '<span class="text-slate-500">Chưa có khán giả nào</span>'
+      : room.spectators.map(s => `<span class="px-2 py-0.5 rounded-full bg-slate-800 border border-white/10 text-emerald-200">👁️ ${s.name}</span>`).join('');
+
+    const seatsEl = document.getElementById('host-seats-list');
+    const isHost = room.hostId === socket.id;
+    const kickOk = room.phase === 'IDLE' || room.phase === 'END';
+    seatsEl.innerHTML = room.players.map(p => {
+      const pIsHost = p.id === room.hostId;
+      return `<div class="flex flex-col gap-1 px-3 py-2 rounded-lg border ${pIsHost ? 'bg-amber-950/40 border-amber-400/50' : 'bg-slate-950/70 border-white/10'}">
+        <div class="flex items-center justify-between"><span class="font-bold text-white">${pIsHost ? '👑 ' : ''}${p.name}</span><span class="text-[10px] text-amber-300">${p.chips}đ</span></div>
+        ${p.id !== socket.id ? `<div class="flex flex-wrap gap-1 pt-1 border-t border-white/5">
+          <button type="button" onclick="window.__reqPeek('${p.id}')" class="px-2 py-0.5 rounded bg-violet-500 text-white font-bold text-[10px]">👁️ Xin xem</button>
+          ${isHost ? `<button type="button" onclick="window.__xferHost('${p.id}')" class="px-2 py-0.5 rounded bg-sky-500 text-slate-950 font-bold text-[10px]">👑 Host</button>` : ''}
+          ${isHost ? `<button type="button" onclick="window.__kick('${p.id}')" ${kickOk ? '' : 'disabled'} class="px-2 py-0.5 rounded bg-rose-600 disabled:opacity-35 text-white font-bold text-[10px]">🚫 Kick</button>` : ''}
+        </div>` : ''}
+      </div>`;
+    }).join('');
+  }
+
+  window.__approveJoin = (id) => socket.emit('approve_join', { targetSocketId: id });
+  window.__rejectJoin = (id) => socket.emit('reject_join', { targetSocketId: id });
+  window.__reqPeek = (id) => socket.emit('request_peek', { targetPlayerId: id });
+  window.__xferHost = (id) => socket.emit('transfer_host', { targetSocketId: id });
+  window.__kick = (id) => socket.emit('kick_member', { targetId: id });
+
+  function renderChat() {
+    const msgs = room?.chatMessages || [];
+    const badge = document.getElementById('chat-badge');
+    if (badge) { badge.textContent = String(unreadChat); badge.classList.toggle('hidden', unreadChat === 0); }
+    const list = document.getElementById('chat-messages');
+    if (!list) return;
+    list.innerHTML = msgs.length === 0 ? '<div class="text-slate-500 text-center py-4">Chưa có tin nhắn nào.</div>' : '';
+    msgs.forEach(m => {
+      const div = document.createElement('div');
+      div.className = 'px-2.5 py-1.5 rounded-xl bg-slate-900/90 border border-white/10';
+      div.innerHTML = m.isSystem
+        ? `<div class="text-emerald-300 text-[11px]"><span class="text-slate-500 mr-1">[${m.time || ''}]</span>${m.text.replace(/</g, '&lt;')}</div>`
+        : `<div class="flex justify-between text-[10px] mb-0.5"><span class="font-bold ${m.isSpectator ? 'text-emerald-300' : 'text-amber-300'}">${m.isSpectator ? '👁️ ' : ''}${m.sender}</span><span class="text-slate-500">${m.time || ''}</span></div><div class="text-slate-100">${m.text.replace(/</g, '&lt;')}</div>`;
+      list.appendChild(div);
+    });
+    list.scrollTop = list.scrollHeight;
+  }
+
+  function renderPnL() {
+    if (!room) return;
+    document.getElementById('pnl-subtitle').textContent = `Tổng hợp phiên chơi · ${room.matchCount} ván`;
+    document.getElementById('pnl-tbody').innerHTML = [...room.players].sort((a, b) => (b.chips - b.initialChips) - (a.chips - a.initialChips)).map(p => {
+      const net = p.chips - p.initialChips;
+      return `<tr><td class="py-2 pr-2 font-semibold text-white">${p.name}</td><td class="py-2 px-2 text-right text-slate-300">${p.initialChips.toLocaleString('vi-VN')}</td><td class="py-2 px-2 text-right text-amber-300">${p.chips.toLocaleString('vi-VN')}</td><td class="py-2 pl-2 text-right font-bold ${net >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${net > 0 ? '+' : ''}${net.toLocaleString('vi-VN')}</td></tr>`;
+    }).join('');
+  }
+
+  function readSettings(prefix) {
+    return {
+      turnTimeLimit: Number(document.getElementById(`${prefix}-turn-time`).value) || 0,
+      eat1Points: Math.max(0, Number(document.getElementById(`${prefix}-eat1-points`).value) || 0),
+      eat2Points: Math.max(0, Number(document.getElementById(`${prefix}-eat2-points`).value) || 0),
+      uThuongPoints: Math.max(0, Number(document.getElementById(`${prefix}-u-thuong`).value) || 0),
+      uTronPoints: Math.max(0, Number(document.getElementById(`${prefix}-u-tron`).value) || 0),
+      rank2Loss: Math.max(0, Number(document.getElementById(`${prefix}-rank2-loss`).value) || 0),
+      rank3Loss: Math.max(0, Number(document.getElementById(`${prefix}-rank3-loss`).value) || 0),
+      rank4Loss: Math.max(0, Number(document.getElementById(`${prefix}-rank4-loss`).value) || 0),
+      chayLoss: Math.max(0, Number(document.getElementById(`${prefix}-chay-loss`).value) || 0),
+      uDenPoints: Math.max(0, Number(document.getElementById(`${prefix}-u-den`).value) || 0),
+      doubleChot: document.getElementById(`${prefix}-double-chot`).checked,
+      allowSendCard: document.getElementById(`${prefix}-allow-send`).checked
+    };
+  }
+
+  // ==================== SOCKET LISTENERS ====================
+  socket.on('room_state', (r) => { room = r; renderAll(); });
+  socket.on('timer_tick', (t) => {
+    const b = document.getElementById('turn-timer-badge');
+    if (b) { b.classList.remove('hidden'); b.textContent = `⏱️ ${t}s`; }
+  });
+  socket.on('join_pending', ({ code }) => showToast(`📩 Đã gửi yêu cầu vào phòng ${code}, đang chờ Host duyệt...`));
+  socket.on('join_rejected', () => showToast('❌ Chủ phòng đã từ chối yêu cầu của bạn.', 'warn'));
+  socket.on('error_msg', (m) => showToast(m, 'warn'));
+  socket.on('chat_message', (msg) => {
+    if (!room) return;
+    room.chatMessages = [...(room.chatMessages || []), msg];
+    if (document.getElementById('chat-panel').classList.contains('hidden')) unreadChat += 1;
+    renderChat();
+  });
+  socket.on('peek_request_received', ({ requesterId, requesterName }) => {
+    const list = document.getElementById('peek-req-list');
+    document.getElementById('room-modal').classList.remove('hidden');
+    const row = document.createElement('div');
+    row.className = 'flex items-center justify-between gap-2 bg-slate-950/80 border border-violet-500/30 rounded-lg px-3 py-1.5';
+    row.innerHTML = `<span class="text-white">👁️ <strong>${requesterName}</strong> xin xem bài của bạn</span><div class="flex gap-1.5"><button type="button" class="px-2 py-0.5 rounded bg-emerald-500 text-slate-950 font-bold text-[10px]">✅ Cho xem</button><button type="button" class="px-2 py-0.5 rounded bg-rose-600 text-white font-bold text-[10px]">❌ Từ chối</button></div>`;
+    const [ok, no] = row.querySelectorAll('button');
+    ok.onclick = () => { socket.emit('respond_peek', { requesterId, approved: true }); row.remove(); };
+    no.onclick = () => { socket.emit('respond_peek', { requesterId, approved: false }); row.remove(); };
+    list.innerHTML = ''; list.appendChild(row);
+    showToast(`👁️ ${requesterName} xin xem bài của bạn!`);
+  });
+  socket.on('kicked_from_room', () => { room = null; renderAll(); showToast('🚫 Bạn đã bị Chủ phòng mời rời khỏi bàn.', 'warn'); });
+
+  // Auth listeners
+  socket.on('auth_error', (m) => { const e = document.getElementById('acc-error'); e.textContent = m; e.classList.remove('hidden'); });
+  socket.on('auth_success', (acc) => {
+    currentAccount = acc;
+    document.getElementById('acc-error').classList.add('hidden');
+    document.getElementById('header-account-name').textContent = acc.username;
+    document.getElementById('account-auth-view').classList.add('hidden');
+    document.getElementById('account-profile-view').classList.remove('hidden');
+    document.getElementById('prof-username').textContent = `👤 ${acc.username}`;
+    document.getElementById('prof-stats').textContent = `${acc.gamesPlayed} ván · ${acc.wins} thắng`;
+    document.getElementById('prof-net').textContent = `${acc.totalNet >= 0 ? '+' : ''}${acc.totalNet}đ`;
+    document.getElementById('welcome-name').value = acc.username;
+    document.getElementById('welcome-auth-gate').classList.add('hidden');
+    document.getElementById('btn-create-room').disabled = false;
+    document.getElementById('account-modal').classList.add('hidden');
+    showToast(`✅ Đã đăng nhập: ${acc.username}`);
+  });
+
+  // ==================== DOM EVENT BINDINGS ====================
+  const urlRoom = new URLSearchParams(window.location.search).get('room');
+  if (urlRoom) document.getElementById('welcome-join-code').value = urlRoom.toUpperCase();
+
+  document.getElementById('btn-open-account').onclick = () => document.getElementById('account-modal').classList.remove('hidden');
+  document.getElementById('btn-close-account').onclick = () => document.getElementById('account-modal').classList.add('hidden');
+  document.getElementById('btn-welcome-login').onclick = () => document.getElementById('account-modal').classList.remove('hidden');
+  function setAuthTab(mode) {
+    authMode = mode;
+    const tl = document.getElementById('tab-login');
+    const tr = document.getElementById('tab-register');
+    const sb = document.getElementById('btn-acc-submit');
+    document.getElementById('acc-error').classList.add('hidden');
+    if (mode === 'login') {
+      tl.className = 'flex-1 py-1.5 rounded-lg font-bold bg-violet-600 text-white';
+      tr.className = 'flex-1 py-1.5 rounded-lg font-bold bg-slate-800 text-slate-300';
+      sb.textContent = 'Đăng nhập';
+    } else {
+      tr.className = 'flex-1 py-1.5 rounded-lg font-bold bg-violet-600 text-white';
+      tl.className = 'flex-1 py-1.5 rounded-lg font-bold bg-slate-800 text-slate-300';
+      sb.textContent = 'Tạo tài khoản mới';
+    }
+  }
+  function submitAuth() {
+    const errEl = document.getElementById('acc-error');
+    if (!socket.connected) {
+      errEl.textContent = '⏳ Đang kết nối máy chủ Render (có thể mất 20-30s nếu server vừa ngủ), vui lòng thử lại sau vài giây!';
+      errEl.classList.remove('hidden');
+      return;
+    }
+    const username = (document.getElementById('acc-username').value || '').trim();
+    const password = (document.getElementById('acc-password').value || '').trim();
+    if (username.length < 2 || password.length < 3) {
+      errEl.textContent = 'Tên đăng nhập tối thiểu 2 ký tự và mật khẩu tối thiểu 3 ký tự.';
+      errEl.classList.remove('hidden');
+      return;
+    }
+    errEl.classList.add('hidden');
+    socket.emit(authMode === 'login' ? 'login_account' : 'register_account', { username, password });
+  }
+  document.getElementById('tab-login').onclick = () => setAuthTab('login');
+  document.getElementById('tab-register').onclick = () => setAuthTab('register');
+  document.getElementById('btn-acc-submit').onclick = submitAuth;
+  document.getElementById('acc-password').addEventListener('keydown', (e) => { if (e.key === 'Enter') submitAuth(); });
+  document.getElementById('btn-acc-logout').onclick = () => {
+    currentAccount = null;
+    document.getElementById('header-account-name').textContent = 'Đăng nhập';
+    document.getElementById('account-auth-view').classList.remove('hidden');
+    document.getElementById('account-profile-view').classList.add('hidden');
+    document.getElementById('welcome-auth-gate').classList.remove('hidden');
+    document.getElementById('btn-create-room').disabled = true;
+    showToast('Đã đăng xuất.');
+  };
+
+  document.getElementById('btn-create-room').onclick = () => {
+    if (!currentAccount) { document.getElementById('account-modal').classList.remove('hidden'); return; }
+    socket.emit('create_room', {
+      name: document.getElementById('welcome-name').value || currentAccount.username,
+      buyIn: document.getElementById('welcome-buyin').value,
+      settings: readSettings('lobby')
+    });
+  };
+  document.getElementById('btn-welcome-join').onclick = () => {
+    socket.emit('request_join', {
+      code: document.getElementById('welcome-join-code').value,
+      name: document.getElementById('welcome-name').value || 'Khách',
+      buyIn: document.getElementById('welcome-buyin').value
+    });
+  };
+  document.getElementById('btn-welcome-view').onclick = () => {
+    socket.emit('spectate_room', { code: document.getElementById('welcome-join-code').value, name: document.getElementById('welcome-name').value || 'Khán giả' });
+  };
+  document.getElementById('btn-start-game').onclick = () => socket.emit('start_game', { settings: readSettings('lobby') });
+  document.getElementById('btn-modal-next').onclick = () => { document.getElementById('result-modal').classList.add('hidden'); socket.emit('start_game', {}); };
+  document.getElementById('btn-modal-close').onclick = () => document.getElementById('result-modal').classList.add('hidden');
+
+  document.getElementById('noc-pile').onclick = () => socket.emit('draw_card');
+  document.getElementById('btn-draw').onclick = () => { sfx.draw(); socket.emit('draw_card'); };
+  document.getElementById('btn-eat').onclick = () => { sfx.eat(); socket.emit('eat_card'); };
+  document.getElementById('btn-toggle-ha-mode').onclick = () => { haSelectMode = !haSelectMode; haSelectedIds = []; selectedCardId = null; renderAll(); };
+  document.getElementById('btn-ha-phom').onclick = () => { sfx.phom(); socket.emit('lay_phom', { cardIds: haSelectedIds }); haSelectMode = false; haSelectedIds = []; };
+  document.getElementById('btn-gui-bai').onclick = () => { if (selectedCardId) { socket.emit('send_card', { cardId: selectedCardId }); selectedCardId = null; } };
+  document.getElementById('btn-discard').onclick = () => { if (selectedCardId) { sfx.discard(); socket.emit('discard_card', { cardId: selectedCardId }); selectedCardId = null; } };
+
+  document.getElementById('btn-sort-rank').onclick = () => { sortMode = 'rank'; renderAll(); };
+  document.getElementById('btn-sort-suit').onclick = () => { sortMode = 'suit'; renderAll(); };
+  document.getElementById('btn-auto-group').onclick = () => { sortMode = 'phom'; renderAll(); };
+  document.getElementById('btn-sort-manual').onclick = () => { sortMode = 'manual'; renderAll(); };
+  document.getElementById('btn-move-left').onclick = () => moveSelectedCard(-1);
+  document.getElementById('btn-move-right').onclick = () => moveSelectedCard(1);
+
+  document.getElementById('btn-copy-lobby-link').onclick = copyInviteLink;
+  document.getElementById('btn-copy-modal-link').onclick = copyInviteLink;
+  document.getElementById('btn-open-room').onclick = () => { renderRoomModalContent(); document.getElementById('room-modal').classList.remove('hidden'); };
+  document.getElementById('btn-lobby-room').onclick = () => { renderRoomModalContent(); document.getElementById('room-modal').classList.remove('hidden'); };
+  document.getElementById('btn-close-room').onclick = () => document.getElementById('room-modal').classList.add('hidden');
+  document.getElementById('btn-ok-room').onclick = () => document.getElementById('room-modal').classList.add('hidden');
+
+  document.getElementById('btn-open-pnl').onclick = () => { renderPnL(); document.getElementById('pnl-modal').classList.remove('hidden'); };
+  document.getElementById('btn-close-pnl').onclick = () => document.getElementById('pnl-modal').classList.add('hidden');
+  document.getElementById('btn-ok-pnl').onclick = () => document.getElementById('pnl-modal').classList.add('hidden');
+
+  document.getElementById('btn-open-settings').onclick = () => document.getElementById('settings-modal').classList.remove('hidden');
+  document.getElementById('btn-close-settings').onclick = () => document.getElementById('settings-modal').classList.add('hidden');
+  document.getElementById('btn-cancel-settings').onclick = () => document.getElementById('settings-modal').classList.add('hidden');
+  document.getElementById('btn-save-settings').onclick = () => {
+    socket.emit('update_settings', { settings: readSettings('modal') });
+    document.getElementById('settings-modal').classList.add('hidden');
+    showToast('Đã lưu cài đặt phòng!');
+  };
+
+  document.getElementById('btn-open-rules').onclick = () => document.getElementById('rules-modal').classList.remove('hidden');
+  document.getElementById('btn-close-rules').onclick = () => document.getElementById('rules-modal').classList.add('hidden');
+  document.getElementById('btn-ok-rules').onclick = () => document.getElementById('rules-modal').classList.add('hidden');
+
+  document.getElementById('btn-toggle-sound').onclick = (e) => { soundEnabled = !soundEnabled; e.currentTarget.textContent = soundEnabled ? '🔊' : '🔇'; };
+  document.getElementById('btn-toggle-chat').onclick = () => {
+    const p = document.getElementById('chat-panel'); p.classList.toggle('hidden'); p.classList.toggle('flex');
+    if (!p.classList.contains('hidden')) { unreadChat = 0; renderChat(); }
+  };
+  document.getElementById('btn-close-chat').onclick = () => { const p = document.getElementById('chat-panel'); p.classList.add('hidden'); p.classList.remove('flex'); };
+  document.getElementById('chat-form').onsubmit = (e) => {
+    e.preventDefault(); const inp = document.getElementById('chat-input');
+    if (inp && inp.value.trim()) { socket.emit('chat_message', { text: inp.value }); inp.value = ''; }
+  };
+  document.querySelectorAll('[data-quick-chat]').forEach(b => b.onclick = () => socket.emit('chat_message', { text: b.dataset.quickChat }));
+  document.getElementById('btn-new-game').onclick = () => { if (room && room.hostId === socket.id) socket.emit('start_game', {}); else showToast('Chỉ Chủ phòng mới bắt đầu ván mới được!', 'warn'); };
+
+  renderAll();
+})();
+</script>
+</body>
+</html>
