@@ -1,0 +1,13 @@
+{
+  "name": "phom-online-multiplayer",
+  "version": "1.0.0",
+  "description": "Web choi Phom (Ta La) online realtime voi ban be bang Node.js + Socket.IO",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.1",
+    "socket.io": "^4.8.1"
+  }
+}
